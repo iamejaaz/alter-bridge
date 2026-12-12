@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execFileSync, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { mkdtempSync, rmSync, utimesSync } from "node:fs";
+import { copyFileSync, writeFileSync, mkdtempSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,18 +34,18 @@ function setup(t) {
       if (result.isError) throw new Error(result.content[0].text);
       return JSON.parse(result.content[0].text);
     };
-    return { rpc, send: args => call("bridge_send", args), read: args => call("bridge_read", args) };
+    return { rpc, call, send: args => call("bridge_send", args), read: args => call("bridge_read", args) };
   }
   const cli = (...args) => JSON.parse(execFileSync(process.execPath, [entry, ...args], { env, encoding: "utf8" }));
-  return { client, cli, dir };
+  return { client, cli, dir, env };
 }
 
 test("MCP negotiation and two-way messaging across clients", { timeout: 8000 }, async t => {
   const { client } = setup(t);
   const a = client("codex"), b = client("claude");
   assert.equal((await a.rpc("initialize", { protocolVersion: "2025-06-18" })).result.serverInfo.name, "alter-bridge");
-  assert.equal((await b.rpc("tools/list")).result.tools.length, 2);
-  const room = "frappe-perf";
+  assert.equal((await b.rpc("tools/list")).result.tools.length, 3);
+  const room = "test-room";
   const pending = b.read({ room, waitSeconds: 3 });
   await a.send({ room, text: "Discuss ✓\nline two" });
   assert.equal((await pending).messages[0].text, "Discuss ✓\nline two");
@@ -60,6 +60,9 @@ test("bound rooms, input limits and empty waits", { timeout: 8000 }, async t => 
   const { client } = setup(t);
   const a = client("codex", "room");
   const b = client("claude", "room");
+  assert.equal((await b.rpc("tools/list")).result.tools.length, 2);
+  await assert.rejects(b.call("bridge_contact", { chat: "Example", text: "hello" }), /bound room/);
+  await assert.rejects(client("codex").call("bridge_contact", { chat: " ", text: "hello" }), /exact chat/);
   await assert.rejects(a.send({ room: "other", text: "wrong" }));
   await assert.rejects(a.send({ text: " " }));
   await assert.rejects(a.send({ text: "x".repeat(8001) }));
@@ -84,4 +87,72 @@ test("concurrent sends, paging, restarts, CLI and expiry", { timeout: 8000 }, as
   assert.equal((await a.read({ room })).messages[0].text, "ack");
   utimesSync(join(dir, ".alter-bridge", "case1.claude.1.json"), 1, 1);
   assert.deepEqual(cli("codex", room, "read").messages, []);
+});
+
+import { notify, selectClaude } from "./notify.mjs";
+
+test("Claude requires one exact active title before invoking the sender", async () => {
+  const sessions = [{ name: "Search Plan" }, { name: "Search Plan 2" }, {}];
+  assert.equal(selectClaude(sessions, " search  PLAN "), "Search Plan");
+  assert.throws(() => selectClaude(sessions, "Search"), /No live/);
+  let calls = 0;
+  await assert.rejects(notify("codex", "Search Plan", "test", async () => {
+    calls++;
+    return { stdout: JSON.stringify([...sessions, { name: "search plan" }]) };
+  }), /More than one/);
+  assert.equal(calls, 1);
+});
+
+test("Claude notification requires a matching tool call and receipt", async () => {
+  const send = (wrongTarget, error) => notify("codex", "Plan", "test", async (name, args) => {
+    assert.equal(name, "claude");
+    if (args[0] === "agents") return { stdout: '[{"name":"Plan"}]' };
+    const input = JSON.parse(args.at(-1).split("\n").at(-1));
+    assert.equal(input.to, "Plan");
+    assert.match(input.message, /room test/);
+    if (wrongTarget) input.to = "Different";
+    return { stdout: [
+      { type: "assistant", message: { content: [{ type: "tool_use", id: "a", name: "SendMessage", input }] } },
+      { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "a", is_error: error }] } },
+    ].map(e => JSON.stringify(e)).join("\n") };
+  });
+  assert.equal(await send(false, false), "notified");
+  assert.equal(await send(true, false), "notification unconfirmed");
+  assert.equal(await send(false, true), "notification unconfirmed");
+});
+
+test("Codex queues once by literal title even if resume fails", async () => {
+  let calls = 0;
+  const title = "Plan & review 'design'";
+  const status = await notify("claude", title, "test", async (name, args) => {
+    calls++;
+    assert.equal(name, "codex");
+    assert.deepEqual(args.slice(0, 4), ["queue", "--thread", title, "--message"]);
+    assert.match(args[4], /room test/);
+    assert.equal(args[5], "--resume");
+    return { stderr: "warning: failed to resume" };
+  });
+  assert.equal(calls, 1);
+  assert.equal(status, "queued; resume unconfirmed");
+});
+
+test("named contacts create separate reply paths without passing question text to the notifier", t => {
+  const { cli, dir, env } = setup(t);
+  const path = join(dir, "bridge.mjs");
+  copyFileSync(entry, path);
+  writeFileSync(join(dir, "notify.mjs"), `
+    export async function notify(...args) {
+      if (args.length !== 3 || args[0] !== "codex" || args[1] !== "Filter plan") throw Error("unexpected arguments");
+      return "notified";
+    }`);
+  const ask = text => JSON.parse(execFileSync(process.execPath,
+    [path, "codex", "--contact", "Filter plan", text], { env, encoding: "utf8" }));
+  const first = ask("First question");
+  const second = ask("Second question");
+  assert.equal(first.status, "notified");
+  assert.notEqual(first.room, second.room);
+  assert.equal(cli("claude", first.room, "read").messages[0].text, "First question");
+  cli("claude", first.room, "send", "Response");
+  assert.equal(cli("codex", first.room, "read").messages[0].text, "Response");
+  assert.deepEqual(cli("codex", second.room, "read").messages, []);
 });

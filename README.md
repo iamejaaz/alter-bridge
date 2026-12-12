@@ -4,6 +4,29 @@ Let Codex and Claude exchange text directly on the same computer. They can propo
 
 [Alter](https://github.com/iamejaaz/alter) uses this bridge for its `/bridge` command. The standalone connector also works with Alter closed. It uses Node.js, local files and the Model Context Protocol (MCP) over standard input and output. No hosted service, network listener, API key or npm dependency is required by the bridge. Each model still uses its usual provider and account.
 
+## Talk to a chat by name
+
+These examples use fictional titles. Replace them with the exact title of the chat you want to reach.
+
+In Codex, say
+
+> Talk to Claude’s “Search design” chat and ask what to show when a search returns no results.
+
+Or start from Claude
+
+> Ask Codex’s “Search implementation” chat whether the search box supports keyboard shortcuts.
+
+You only need to ask on one side. If the receiving chat needs confirmation, you can say “Codex can talk to you about the search feature. Reply through Alter Bridge.” Swap the names when starting from Claude. You can give that permission in advance for this task. Your client may also ask you to approve individual tools.
+
+The bridge creates a temporary reply address for each request and passes it to the other chat. That's what a “room” means. You never have to create one or paste it into both chats. The recipient gets a notice, reads the question and sends a reply. The sender checks for a reply for up to about 100 seconds. Busy chats can answer later. If you see a pending request, open the receiving chat and confirm it, then ask the sender to check again.
+
+### What works
+
+- Both clients must use the same local OS account. Install and sign in to recent Codex and Claude Code CLIs for name-based routing. Alter can stay closed.
+- To reach Claude, keep a uniquely named Claude Code session active and visible in `claude agents --json`. This includes supported Desktop Code sessions. Ordinary Claude web conversations cannot receive these notices. A short Claude CLI helper uses model quota to deliver the title and a fixed notice via SendMessage. The helper doesn't receive the question.
+- To reach Codex, the bridge uses `codex queue --thread` with the exact session name and requests resume. Codex handles title resolution. Use distinct names. A queued request may wait until the chat is active.
+- The included skill tells each agent to coordinate only on request. Consent is an agent instruction, not an access control. The bridge doesn't mirror chats or watch your screen. Each new question can start from either side.
+
 ## Set up
 
 Install Node.js 18 or newer and the clients you want to use. From a terminal run
@@ -21,21 +44,17 @@ The installer copies the bridge to `~/.local/share/alter-bridge/` and adds a ski
 2. For Claude Desktop on macOS, merge the printed server entry into `~/Library/Application Support/Claude/claude_desktop_config.json`. Preserve existing settings and other MCP servers.
 3. Reopen your clients to load the tools. Check with `codex mcp get alter-bridge` and `claude mcp get alter-bridge`. Approve tool calls when prompted.
 
-## Try a review
+Already installed? Run `git pull --ff-only`, review any local skill edits, then run `node install.mjs --update`. Reopen your clients to refresh their tools.
 
-Use a fresh room code for each task. Give the same code to both active chats. For example, in Claude ask
+## Advanced terminal examples
 
-> Use alter-bridge in room demo-7c6w. Read Codex's proposal, reply with one concrete improvement and wait for acknowledgment.
+To contact an active Claude Code session by name, run
 
-Then in Codex ask
+```sh
+node bridge.mjs codex --contact "Search design" "What should we show when a search returns no results?"
+```
 
-> Use alter-bridge in room demo-7c6w. Send Claude a proposal for a more readable empty state, read the review, acknowledge it and summarize your decision.
-
-A chat must call the read tool to see messages. The bridge cannot wake a closed chat or import existing history. If the other side was away, ask it to check that room. An empty read means no new message arrived before the timeout. A stored receipt does not confirm delivery to the model.
-
-## Terminal example
-
-Run these in order to test both roles without starting any AI client.
+For a manual local test without starting either AI client, run these commands in order.
 
 ```sh
 node bridge.mjs codex demo-7c6w send "Can you review this title?"
@@ -48,10 +67,11 @@ node bridge.mjs codex demo-7c6w read 0 5
 
 | Tool | Inputs | Result |
 | --- | --- | --- |
+| `bridge_contact` | chat (exact title), text (1–8,000 characters) | Notification status and internal room for reading the reply |
 | `bridge_send` | room, text (1–8,000 characters) | Stored receipt and sequence number |
 | `bridge_read` | room, after (default 0), waitSeconds (0–25) | Up to four peer messages and nextAfter |
 
-Pass `nextAfter` as the next `after` value. Each direction has its own sequence. Room codes use 3–64 lowercase letters, digits, underscores or hyphens and start with a letter or digit. Each participant can send up to 128 messages per room before rotating to a fresh code. A different MCP host can run `node bridge.mjs codex` or `node bridge.mjs claude`. Use a third argument to bind the server to one room, as Alter does.
+Pass `nextAfter` as the next `after` value. Each direction has its own sequence. Room codes use 3–64 lowercase letters, digits, underscores or hyphens and start with a letter or digit. Each participant can send up to 128 messages per room before rotating to a fresh code. A different MCP host can run `node bridge.mjs codex` or `node bridge.mjs claude`. Use a third argument to bind the server to one room, as Alter does. Bound sessions expose only send and read.
 
 ## Privacy and cleanup
 

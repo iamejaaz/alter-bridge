@@ -6,6 +6,7 @@ const home = homedir();
 const script = join(home, ".local", "share", "alter-bridge");
 const targets = [
   [script, "bridge.mjs"],
+  [script, "notify.mjs"],
   [join(home, ".codex", "skills", "alter-bridge"), "SKILL.md"],
   [join(home, ".claude", "skills", "alter-bridge"), "SKILL.md"],
 ];
