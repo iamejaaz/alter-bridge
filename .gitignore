@@ -1,0 +1,4 @@
+node_modules/
+.alter-bridge/
+.DS_Store
+*.log
