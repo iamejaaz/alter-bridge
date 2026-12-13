@@ -129,6 +129,8 @@ test("Codex queues once by literal title even if resume fails", async () => {
     assert.equal(name, "codex");
     assert.deepEqual(args.slice(0, 4), ["queue", "--thread", title, "--message"]);
     assert.match(args[4], /room test/);
+    assert.match(args[4], /codex test read 0 0 --notice/);
+    assert.match(args[4], /codex test send/);
     assert.equal(args[5], "--resume");
     return { stderr: "warning: failed to resume" };
   });
@@ -196,4 +198,25 @@ test("reply notices carry the correct cursor and stop the exchange", async () =>
     assert.match(args[4], /Do not send a response/);
     return { stderr: "" };
   }, 3, true);
+});
+
+test("a waiting reader suppresses the reply alert without swallowing later replies", async t => {
+  const { dir, client, cli, env } = setup(t);
+  const path = join(dir, "bridge.mjs");
+  copyFileSync(entry, path);
+  writeFileSync(join(dir, "notify.mjs"), 'export async function notify() { throw Error("Unexpected alert"); }');
+  const room = "delivery";
+  const reader = client("claude");
+  const waiting = reader.read({ room, waitSeconds: 5 });
+  cli("claude", room, "send", "Question");
+  writeFileSync(join(dir, ".alter-bridge", room + ".route.json"),
+    JSON.stringify({ origin: "claude", at: Date.now(), replyTo: "Review", chat: "Plan" }));
+  const result = JSON.parse(execFileSync(process.execPath, [path, "codex", room, "send", "First"], { env }));
+  assert.equal(result.status, "already read");
+  assert.equal(result.notified, false);
+  assert.equal((await waiting).messages[0].text, "First");
+  await client("codex", room).send({ text: "Second" });
+  assert.deepEqual(cli("claude", room, "read", "0", "0", "--notice").messages.map(m => m.text), ["First"]);
+  assert.equal((await reader.read({ room, notice: true, after: 1 })).messages[0].text, "Second");
+  assert.equal((await reader.read({ room })).messages.length, 2);
 });

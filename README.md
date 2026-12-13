@@ -20,7 +20,7 @@ You only need to ask on one side. If the receiving chat needs confirmation, you 
 
 The bridge creates a temporary reply address for each request and passes it to the other chat. That's what a “room” means. You never have to create one or paste it into both chats. The recipient gets a notice, reads the question and sends a reply. The sender checks for a reply for up to about 100 seconds. Busy chats can answer later. An empty wait means no reply has arrived yet. It cannot establish whether a chat is offline.
 
-Starting with 1.2, follow-up questions sent by the original requester in a named conversation also notify the destination. The sender can include its own exact chat title in `replyTo` to receive a notice when the answer arrives, even after the wait ends. The Codex CLI fallback uses its current CODEX_THREAD_ID when available. Without a return address, check for replies manually. Each notification can use provider credits. A read receipt means the bridge returned a message to a reader. It does not mean a person saw it or approved anything.
+Starting with 1.2, follow-up questions sent by the original requester in a named conversation also notify the destination. The sender can include its own exact chat title in `replyTo` to receive a notice when the answer arrives, even after the wait ends. The Codex CLI fallback uses its current CODEX_THREAD_ID when available. Without a return address, check for replies manually. Each notification can use provider credits. The bridge gives active readers up to three seconds to pick up a reply before sending an alert. Alerts request only their own message with `notice: true` (CLI `read AFTER 0 --notice`). Normal reads still return up to four messages. A read receipt means the bridge returned a message to a reader. It does not mean a person saw it or approved anything.
 
 Restart existing bridge clients after updating. For conversations started before 1.2, start a new named contact for the next question. Manual and bound rooms use polling.
 
@@ -73,7 +73,7 @@ node bridge.mjs codex demo-7c6w read 0 5
 | --- | --- | --- |
 | `bridge_contact` | chat (exact title), optional replyTo (sender title), text (1–8,000 characters) | Notification status and internal room for reading the reply |
 | `bridge_send` | room, text (1–8,000 characters) | Storage and notification status, sequence number |
-| `bridge_read` | room, after (default 0), waitSeconds (0–25) | Up to four peer messages, nextAfter and latest sent message read status |
+| `bridge_read` | room, after (default 0), waitSeconds (0–25), optional notice | Up to four peer messages, nextAfter and latest sent message read status |
 
 Pass `nextAfter` as the next `after` value. Each direction has its own sequence. Room codes use 3–64 lowercase letters, digits, underscores or hyphens and start with a letter or digit. Each participant can send up to 128 messages per room before rotating to a fresh code. A different MCP host can run `node bridge.mjs codex` or `node bridge.mjs claude`. Use a third argument to bind the server to one room, as Alter does. Bound sessions expose only send and read.
 
