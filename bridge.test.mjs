@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 const entry = fileURLToPath(new URL("./bridge.mjs", import.meta.url));
 function setup(t) {
   const dir = mkdtempSync(join(tmpdir(), "bridge-test-"));
-  const env = { ...process.env, CODEX_THREAD_ID: "", HOME: dir, USERPROFILE: dir };
+  const env = { ...process.env, CODEX_THREAD_ID: "", CLAUDE_CODE_SESSION_ID: "", HOME: dir, USERPROFILE: dir };
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   function client(role, ...args) {
     const child = spawn(process.execPath, [entry, role, ...args], { env });
@@ -378,4 +378,23 @@ test("a concurrent notice and poll consume the body once and clean up legacy rea
   assert.equal(cli("codex", room, "send", "Next").seq, 2);
   assert.equal(existsSync(prefix + ".json"), false);
   assert.equal(cli("claude", room, "read").messages[0].text, "Next");
+});
+
+test("Claude late alerts resolve the original session and reject ambiguous or missing chats", t => {
+  const { dir, env } = setup(t);
+  const sessionId = "11111111-1111-4111-8111-111111111111";
+  const path = join(dir, "bridge.mjs");
+  copyFileSync(entry, path);
+  copyFileSync(new URL("./inbox.mjs", import.meta.url), join(dir, "inbox.mjs"));
+  writeFileSync(join(dir, "notify.mjs"), "export async function notify(role, target) { return target; }");
+  const run = (...args) => JSON.parse(execFileSync(process.execPath, [path, ...args],
+    { env: { ...env, CLAUDE_CODE_SESSION_ID: sessionId } }));
+  const request = run("claude", "--contact", "Design", "Review");
+  assert.equal(request.replyAlerts, true);
+  assert.deepEqual(run("codex", request.room, "send", "Done").status, { sessionId });
+  const peer = { sessionId, name: "Plan" };
+  assert.equal(selectClaude([peer], { sessionId }), "Plan");
+  assert.throws(() => selectClaude([{ name: "Plan" }], { sessionId }), /unique/);
+  assert.throws(() => selectClaude([peer, { name: "plan" }], { sessionId }), /More than one/);
+  assert.throws(() => selectClaude([peer, peer], { sessionId }), /unique/);
 });
