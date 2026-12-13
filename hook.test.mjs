@@ -45,3 +45,45 @@ test("direct polling cancels stale notices and another chat stays independent", 
   assert.match(await pending, /opened|read/);
   assert.equal(await enqueue(root, id.slice(0,-1)+"2", "sender", {}, () => "queued"), "queued");
 });
+
+test("Desktop listener isolates the current thread and skips earlier notices", async t => {
+  const { listenInbox, pendingInboxes, signalInbox } = await import("./inbox.mjs");
+  const root = mkdtempSync(join(tmpdir(), "bridge-listen-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const id = "00000000-0000-4000-8000-000000000001";
+  const other = id.slice(0, -1) + "2";
+  const post = (target, sender) => enqueue(root, target, sender, { room: "private" }, async () => "stored");
+  await post(id, "old");
+  const next = listenInbox(root, id, 3000);
+  await post(other, "other");
+  await post(id, "new");
+  const notice = await next;
+  assert.match(notice.ref, /^[a-f0-9]{16}$/);
+  assert.equal(JSON.stringify(notice).includes("private"), false);
+  assert.equal((await pendingInboxes(root, id)).length, 2);
+  assert.notEqual(await signalInbox(root, id), notice.ref);
+  assert.equal(await signalInbox(root, id), undefined);
+  assert.ok(await signalInbox(root, other));
+  assert.deepEqual(await openInbox(root, notice.ref), [{ room: "private" }]);
+});
+
+test("Desktop listener notices grouped updates and expires without changing hook status", async t => {
+  const { listenInbox } = await import("./inbox.mjs");
+  const root = mkdtempSync(join(tmpdir(), "bridge-group-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const id = "00000000-0000-4000-8000-000000000001";
+  const post = () => enqueue(root, id, "same", { room: "private" }, async () => "stored");
+  await post();
+  const next = listenInbox(root, id, 3000);
+  await post();
+  const { pendingInboxes } = await import("./inbox.mjs");
+  const fresh = await next;
+  assert.equal((await openInbox(root, fresh.ref)).length, 1);
+  const earlier = await pendingInboxes(root, id);
+  assert.equal(earlier.length, 1);
+  assert.notEqual(earlier[0].ref, fresh.ref);
+  assert.equal((await openInbox(root, earlier[0].ref)).length, 1);
+  assert.equal(await listenInbox(root, id, 30), undefined);
+  await assert.rejects(listenInbox(root, "", 100));
+  await assert.rejects(listenInbox(root, id, Infinity));
+});

@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, statSync, readdirSync, readFileSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
+import { watch, existsSync, statSync, readdirSync, readFileSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -161,5 +161,50 @@ export async function claimDirect(root, id, threadId, release = false) {
         Date.now() - b.at > day || (release ? !b.direct : b.signalled)) return false;
     save(root, { ...b, direct: !release, signalled: !release });
     return true;
+  });
+}
+
+export async function listenInbox(root, thread, timeout) {
+  if (typeof thread !== "string" || !uuid.test(thread)) throw Error("Current Codex thread unavailable");
+  if (!Number.isInteger(timeout) || timeout < 1 || timeout > 900000) throw Error("Invalid listener timeout");
+  const target = thread.toLowerCase();
+  const baseline = new Map();
+  function scan(initial) {
+    for (const file of readdirSync(root).filter(f => name.test(f))) {
+      let b;
+      try {
+        b = JSON.parse(readFileSync(join(root, file), "utf8"));
+        if (file !== b.id + ".inbox.json" || JSON.parse(b.key)[0] !== target ||
+            b.closed || b.signalled || Date.now() - b.at > day || consumed(root, b)) continue;
+      } catch { continue; }
+      if (initial) baseline.set(b.id, b.items.length);
+      else if (b.items.length > (baseline.get(b.id) ?? 0)) {
+        const previous = baseline.get(b.id) ?? 0;
+        const id = previous ? randomBytes(8).toString("hex") : b.id;
+        save(root, { ...b, id, items: b.items.slice(previous), signalled: true });
+        if (previous) save(root, { ...b, items: b.items.slice(0, previous) });
+        return { ref: id };
+      }
+    }
+  }
+  return new Promise((resolve, reject) => {
+    let done = false, timer;
+    const watcher = watch(root, (_, file) => {
+      if (file && !name.test(file)) return;
+      locked(root, () => !done && scan(false)).then(found => {
+        if (found) finish(null, found);
+      }, finish);
+    });
+    function finish(error, value) {
+      if (done) return;
+      done = true;
+      watcher.close();
+      clearTimeout(timer);
+      if (error) reject(error);
+      else resolve(value);
+    }
+    watcher.on("error", finish);
+    timer = setTimeout(() => finish(null), timeout);
+    try { scan(true); } catch (err) { finish(err); }
   });
 }

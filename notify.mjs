@@ -48,11 +48,11 @@ async function execute(name, args) {
 
 export function pendingStatus(trust) {
   const detail = {
-    review: "Codex requires one-time approval of the Alter Bridge PostToolUse hook for automatic pickup",
-    disabled: "automatic pickup is off",
+    review: "the optional hook needs one-time approval",
+    disabled: "hook pickup is off",
     trusted: "hook trusted, waiting for a tool to finish in the destination chat",
-  }[trust] ?? "automatic pickup could not be verified";
-  return "pending in Codex inbox; no chat message sent; " + detail;
+  }[trust] ?? "hook pickup could not be verified";
+  return "pending in Codex inbox; an active listener can pick it up; " + detail;
 }
 
 export async function notify(role, chat, room, invoke = execute, after = 0, reply = false,
