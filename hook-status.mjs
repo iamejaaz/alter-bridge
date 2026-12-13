@@ -44,3 +44,27 @@ export function hookStatus(config, command, executable = "codex") {
     });
   });
 }
+
+import { homedir } from "node:os";
+import { readFileSync, realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+export async function installedStatus() {
+  const config = resolve(process.env.CODEX_HOME || resolve(homedir(), ".codex"), "hooks.json");
+  const script = resolve(homedir(), ".local", "share", "alter-bridge", "hook.mjs");
+  const quoted = process.platform === "win32" ? '"' + script + '"' : "'" + script.replaceAll("'", "'\\''") + "'";
+  let data;
+  try { data = JSON.parse(readFileSync(config, "utf8")); }
+  catch (error) { return error.code === "ENOENT" ? "disabled" : "unknown"; }
+  const matches = (data.hooks?.PostToolUse ?? []).flatMap(g => g.hooks).filter(h =>
+    h.type === "command" && h.command?.endsWith(" " + quoted));
+  if (!matches.length) return "disabled";
+  if (matches.length !== 1) return "unknown";
+  return hookStatus(config, matches[0].command);
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const status = await installedStatus().catch(() => "unknown");
+  console.log("Alter Bridge hook: " + status);
+  if (status === "review") console.log("Show the individual Alter Bridge review in Codex /hooks. Recheck trust directly without a second confirmation.");
+}

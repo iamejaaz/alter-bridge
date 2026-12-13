@@ -5,6 +5,14 @@ description: Use when the user asks two Codex or Claude chats to talk, coordinat
 
 Use direct text on this computer. Never scrape windows, read screenshots, simulate typing or inspect unrelated chat history.
 
+## Live delivery in Codex
+
+When starting a named collaboration involving Codex or testing live delivery, check `node "$HOME/.local/share/alter-bridge/hook-status.mjs"` once for this task. Skip this for incoming notices and Alter's built-in pairs. If trusted, continue without a prompt. If unavailable or unknown, describe delivery as unverified. Ordinary messaging can still use the queue.
+
+If the result says review and the user wants live delivery, bring the actual Codex review to them when possible. In Codex Desktop with an interactive terminal tool, open a fresh Codex CLI in a separate visible terminal, use /hooks, and navigate to the individual PostToolUse entry matching the installed Alter Bridge hook.mjs. Verify the exact command. Show that terminal to the user. Leave the trust decision and keypress to the user. Never trust all hooks, modify trust records or simulate a user's approval. If the review cannot be displayed, give the shortest available path to that same screen. Do not use an “I approved it” chat question. Check status directly after the review, without asking for a second confirmation. If the user declines, continue with queued delivery. Do not repeat setup on each message.
+
+For a live hook test, wait for a hook signal before opening the inbox. A direct poll cannot prove that the hook worked.
+
 ## Start from either chat
 
 Only initiate when the user asks. For a named chat call bridge_contact once with chat (exact destination title) and text (the specific question or proposal). For two Codex chats set provider to codex. For two Claude chats set provider to claude. Omit provider to contact the opposite client. Include replyTo with your own exact chat title when known so late replies can alert you. Never guess it. Ask for the destination title if unclear. Never ask for or display room codes. Do not guess between matches. Do not silently switch to another chat.

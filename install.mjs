@@ -58,34 +58,29 @@ function configure(enable, data, groups) {
 }
 
 async function review(command, interactive) {
-  for (;;) {
-    const status = await hookStatus(config, command);
-    const stamp = lstatSync(active, { throwIfNoEntry: false });
-    if (status === "trusted") {
-      console.log("Codex approved Alter Bridge. No further approval is needed while the hook stays unchanged.");
-    } else if (status === "disabled") {
-      console.log("Codex has disabled this hook. Live notices are off.");
-    } else if (status === "unknown") {
-      console.log("Could not verify approval. Check Alter Bridge in Codex Settings → Hooks or run /hooks in the Codex CLI.");
-    } else {
-      console.log("Waiting for one-time approval in Codex. Open Settings → Hooks or /hooks and review the Alter Bridge command.");
-      console.log(command);
+  let status = await hookStatus(config, command);
+  if (status === "review") {
+    console.log("Waiting for one-time approval in Codex. Open Settings → Hooks or /hooks and review the Alter Bridge command.");
+    console.log(command);
+    if (interactive) {
+      console.log("Checking automatically for one minute. You can keep using queued messages without approval.");
+      const until = Date.now() + 60000;
+      while (Date.now() < until && status === "review") {
+        await new Promise(resolve => setTimeout(resolve, 4000));
+        status = await hookStatus(config, command);
+      }
+      if (status === "review") console.log("Approval is still pending. Queued messages remain available.");
     }
-    console.log(stamp?.isFile() ? "Last seen " + stamp.mtime.toISOString() : "No activity yet.");
-    if (!interactive || status !== "review") return;
-    const question = "Codex needs your approval once. In Codex, open Settings → Hooks or type /hooks in the CLI. Review the Alter Bridge hook.mjs command and trust it if it matches. Then choose Check again. Until then, messages may wait in the queue.";
-    if (process.platform === "darwin") {
-      const result = spawnSync("/usr/bin/osascript", ["-e",
-        'button returned of (display dialog "' + question + '" with title "Finish Alter Bridge setup" buttons {"Later", "Check again"} default button "Check again" cancel button "Later")'
-      ], { encoding: "utf8" });
-      if (result.status === 0 && result.stdout.trim() === "Check again") continue;
-      if (result.status === 0 || result.stderr?.includes("(-128)")) return;
-    }
-    const terminal = createInterface({ input: process.stdin, output: process.stdout });
-    try {
-      if (!/^y(es)?$/i.test((await terminal.question("Check approval again? [y/N] ")).trim())) return;
-    } finally { terminal.close(); }
   }
+  if (status === "trusted") {
+    console.log("Codex approved Alter Bridge. No further approval is needed while the hook stays unchanged.");
+  } else if (status === "disabled") {
+    console.log("Codex has disabled this hook. Live notices are off.");
+  } else if (status === "unknown") {
+    console.log("Could not verify approval. Check Alter Bridge in Codex Settings → Hooks or run /hooks in the Codex CLI.");
+  }
+  const stamp = lstatSync(active, { throwIfNoEntry: false });
+  console.log(stamp?.isFile() ? "Last seen " + stamp.mtime.toISOString() : "No activity yet.");
 }
 
 async function setupHook() {
@@ -119,6 +114,7 @@ async function setupHook() {
 
 if (!flags.has("--disable-hook") && !flags.has("--status")) {
   const targets = [
+    [script, "hook-status.mjs"],
     [script, "hook.mjs"],
     [script, "inbox.mjs"],
     [script, "bridge.mjs"],

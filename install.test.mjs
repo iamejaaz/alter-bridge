@@ -89,3 +89,15 @@ input.on("line", line => {
     assert.equal(await hookStatus(config, command, cli), expected);
   assert.equal(await hookStatus(config, "approved", join(home, "missing")), "unknown");
 });
+
+test("installed skill can check for approval without a repository or an interactive installer", t => {
+  const { run, home } = fixture(t);
+  run();
+  const probe = join(home, ".local", "share", "alter-bridge", "hook-status.mjs");
+  const result = spawnSync(process.execPath, [probe], { env: {
+    ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: join(home, "custom codex"),
+  }, stdio: "pipe", encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /disabled/);
+  assert.doesNotMatch(result.stdout, /review/);
+});
