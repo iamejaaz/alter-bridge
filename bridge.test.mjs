@@ -421,3 +421,14 @@ test("direct follow-up collects a delayed reply during notification and skips ol
   assert.deepEqual(result.response.messages.map(m => m.text), ["Answer"]);
   assert.deepEqual(cli("codex", room, "read").messages.map(m=>m.text), ["older"]);
 });
+
+test("pending Codex delivery explains approval only when required", async () => {
+  const { pendingStatus } = await import("./notify.mjs");
+  assert.match(pendingStatus("review"), /one-time approval/);
+  assert.match(pendingStatus("trusted"), /waiting for a tool/);
+  assert.match(pendingStatus("disabled"), /pickup is off/);
+  assert.match(pendingStatus("unknown"), /could not be verified/);
+  for (const status of ["trusted", "disabled", "unknown"]) {
+    assert.doesNotMatch(pendingStatus(status), /approval|delivered/);
+  }
+});

@@ -46,6 +46,15 @@ async function execute(name, args) {
   }
 }
 
+export function pendingStatus(trust) {
+  const detail = {
+    review: "Codex requires one-time approval of the Alter Bridge PostToolUse hook for automatic pickup",
+    disabled: "automatic pickup is off",
+    trusted: "hook trusted, waiting for a tool to finish in the destination chat",
+  }[trust] ?? "automatic pickup could not be verified";
+  return "pending in Codex inbox; no chat message sent; " + detail;
+}
+
 export async function notify(role, chat, room, invoke = execute, after = 0, reply = false,
     target = role === "codex" ? "claude" : "codex") {
   const source = role === "codex" ? "Codex" : "Claude";
@@ -53,9 +62,15 @@ export async function notify(role, chat, room, invoke = execute, after = 0, repl
     // The Codex desktop queue creates a user-visible Steer item while busy.
     // The inbox has already been written. Only a reader can confirm delivery.
     const { destination } = await import("./inbox.mjs");
-    return /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(destination(chat))
-      ? "pending in Codex inbox; no chat message sent"
-      : "stored only; no unique Codex thread found for this title";
+    if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(destination(chat)))
+      return "stored only; no unique Codex thread found for this title";
+    // Check only uncollected notices. Missing CLI access must not lose a send.
+    let trust = "unknown";
+    try {
+      const { installedStatus } = await import("./hook-status.mjs");
+      trust = await installedStatus(executable("codex"));
+    } catch { /* Older installations can still store and read messages. */ }
+    return pendingStatus(trust);
   }
   const notice = [
     "Alter Bridge " + (reply ? "reply" : "request") + " from " + source + ". Use the alter-bridge skill.",
