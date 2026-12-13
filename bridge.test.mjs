@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 const entry = fileURLToPath(new URL("./bridge.mjs", import.meta.url));
 function setup(t) {
   const dir = mkdtempSync(join(tmpdir(), "bridge-test-"));
-  const env = { ...process.env, HOME: dir, USERPROFILE: dir };
+  const env = { ...process.env, CODEX_THREAD_ID: "", HOME: dir, USERPROFILE: dir };
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   function client(role, ...args) {
     const child = spawn(process.execPath, [entry, role, ...args], { env });
@@ -142,7 +142,7 @@ test("named contacts create separate reply paths without passing question text t
   copyFileSync(entry, path);
   writeFileSync(join(dir, "notify.mjs"), `
     export async function notify(...args) {
-      if (args.length !== 3 || args[0] !== "codex" || args[1] !== "Filter plan") throw Error("unexpected arguments");
+      if (args.length !== 6 || args[0] !== "codex" || args[1] !== "Filter plan") throw Error("unexpected arguments");
       return "notified";
     }`);
   const ask = text => JSON.parse(execFileSync(process.execPath,
@@ -155,4 +155,45 @@ test("named contacts create separate reply paths without passing question text t
   cli("claude", first.room, "send", "Response");
   assert.equal(cli("codex", first.room, "read").messages[0].text, "Response");
   assert.deepEqual(cli("codex", second.room, "read").messages, []);
+});
+
+for (const origin of ["codex", "claude"]) {
+  test(origin + " follow-ups and late replies notify the correct chat across restarts", t => {
+    const { dir, env } = setup(t);
+    const peer = origin === "codex" ? "claude" : "codex";
+    const path = join(dir, "bridge.mjs");
+    copyFileSync(entry, path);
+    writeFileSync(join(dir, "notify.mjs"), `
+      export async function notify(role, title, room, invoke, after, reply) {
+        if (after === 2) throw Error("Delivery uncertain");
+        return [role, title, room, after, reply];
+      }`);
+    const run = (...args) => JSON.parse(execFileSync(process.execPath, [path, ...args], { env }));
+    const { room, status } = run(origin, "--contact", "Review", "--reply-to", "Design", "First");
+    assert.deepEqual(status, [origin, "Review", room, 0, false]);
+    assert.equal(run(origin, room, "read").lastSent.readConfirmed, false);
+    run(peer, room, "read");
+    const pending = run(origin, room, "read");
+    assert.equal(pending.lastSent.readConfirmed, true);
+    assert.match(pending.status, /availability unknown/);
+    assert.deepEqual(run(peer, room, "send", "Reply").status, [peer, "Design", room, 0, true]);
+    assert.deepEqual(run(origin, room, "send", "More").status, [origin, "Review", room, 1, false]);
+    assert.equal(run(peer, room, "read", "1").messages[0].text, "More");
+    assert.deepEqual(run(peer, room, "send", "Done").status, [peer, "Design", room, 1, true]);
+    const failed = run(origin, room, "send", "Last");
+    assert.equal(failed.stored, true);
+    assert.equal(failed.status, "unconfirmed");
+    assert.equal(run(peer, room, "read", "2").messages.length, 1);
+    utimesSync(join(dir, ".alter-bridge", room + ".route.json"), 1, 1);
+    assert.match(run(origin, room, "send", "After expiry").status, /stored only/);
+  });
+}
+
+test("reply notices carry the correct cursor and stop the exchange", async () => {
+  await notify("claude", "Design", "test", async (_, args) => {
+    assert.match(args[4], /after 3/);
+    assert.match(args[4], /read 3 0/);
+    assert.match(args[4], /Do not send a response/);
+    return { stderr: "" };
+  }, 3, true);
 });

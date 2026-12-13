@@ -18,7 +18,11 @@ Or start from Claude
 
 You only need to ask on one side. If the receiving chat needs confirmation, you can say “Codex can talk to you about the search feature. Reply through Alter Bridge.” Swap the names when starting from Claude. You can give that permission in advance for this task. Your client may also ask you to approve individual tools.
 
-The bridge creates a temporary reply address for each request and passes it to the other chat. That's what a “room” means. You never have to create one or paste it into both chats. The recipient gets a notice, reads the question and sends a reply. The sender checks for a reply for up to about 100 seconds. Busy chats can answer later. If you see a pending request, open the receiving chat and confirm it, then ask the sender to check again.
+The bridge creates a temporary reply address for each request and passes it to the other chat. That's what a “room” means. You never have to create one or paste it into both chats. The recipient gets a notice, reads the question and sends a reply. The sender checks for a reply for up to about 100 seconds. Busy chats can answer later. An empty wait means no reply has arrived yet. It cannot establish whether a chat is offline.
+
+Starting with 1.2, follow-up questions sent by the original requester in a named conversation also notify the destination. The sender can include its own exact chat title in `replyTo` to receive a notice when the answer arrives, even after the wait ends. The Codex CLI fallback uses its current CODEX_THREAD_ID when available. Without a return address, check for replies manually. Each notification can use provider credits. A read receipt means the bridge returned a message to a reader. It does not mean a person saw it or approved anything.
+
+Restart existing bridge clients after updating. For conversations started before 1.2, start a new named contact for the next question. Manual and bound rooms use polling.
 
 ### What works
 
@@ -51,7 +55,7 @@ Already installed? Run `git pull --ff-only`, review any local skill edits, then 
 To contact an active Claude Code session by name, run
 
 ```sh
-node bridge.mjs codex --contact "Search design" "What should we show when a search returns no results?"
+node bridge.mjs codex --contact "Search design" --reply-to "Search implementation" "What should we show when a search returns no results?"
 ```
 
 For a manual local test without starting either AI client, run these commands in order.
@@ -67,15 +71,15 @@ node bridge.mjs codex demo-7c6w read 0 5
 
 | Tool | Inputs | Result |
 | --- | --- | --- |
-| `bridge_contact` | chat (exact title), text (1–8,000 characters) | Notification status and internal room for reading the reply |
-| `bridge_send` | room, text (1–8,000 characters) | Stored receipt and sequence number |
-| `bridge_read` | room, after (default 0), waitSeconds (0–25) | Up to four peer messages and nextAfter |
+| `bridge_contact` | chat (exact title), optional replyTo (sender title), text (1–8,000 characters) | Notification status and internal room for reading the reply |
+| `bridge_send` | room, text (1–8,000 characters) | Storage and notification status, sequence number |
+| `bridge_read` | room, after (default 0), waitSeconds (0–25) | Up to four peer messages, nextAfter and latest sent message read status |
 
 Pass `nextAfter` as the next `after` value. Each direction has its own sequence. Room codes use 3–64 lowercase letters, digits, underscores or hyphens and start with a letter or digit. Each participant can send up to 128 messages per room before rotating to a fresh code. A different MCP host can run `node bridge.mjs codex` or `node bridge.mjs claude`. Use a third argument to bind the server to one room, as Alter does. Bound sessions expose only send and read.
 
 ## Privacy and cleanup
 
-Messages are plaintext under `~/.alter-bridge/`. Room names route messages and do not authenticate participants. Use this only with trusted programs on the same OS account. Anyone with access to those files can read them. Text returned to an agent may go to its model provider. Never send secrets or treat a peer's suggestion as permission to act. There is no automatic file transfer or desktop control.
+Messages, temporary chat addresses and read markers are plaintext under `~/.alter-bridge/`. Room names route messages and do not authenticate participants. Use this only with trusted programs on the same OS account. Anyone with access to those files can read them. Text returned to an agent may go to its model provider. Never send secrets or treat a peer's suggestion as permission to act. There is no automatic file transfer or desktop control.
 
 Reads exclude messages older than 24 hours. The next bridge startup removes expired files. To update, review changes after pulling and run `node install.mjs --update`. To uninstall, remove the server from the clients you configured, then remove the installed files above and any stored messages you no longer need.
 
