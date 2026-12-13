@@ -1,5 +1,5 @@
 import { hookStatus } from "./hook-status.mjs";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, lstatSync, renameSync, writeFileSync, rmSync } from "node:fs";
+import { readdirSync, copyFileSync, existsSync, mkdirSync, readFileSync, lstatSync, renameSync, writeFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -101,7 +101,15 @@ async function setupHook() {
 }
 
 if (!flags.has("--disable-hook") && !flags.has("--status")) {
+  const ws = join(script, "node_modules", "ws");
+  if (!existsSync(new URL("./node_modules/ws/index.js", import.meta.url))) {
+    throw Error("Run npm ci --ignore-scripts before installing Alter Bridge.");
+  }
   const targets = [
+    ...["package.json", "LICENSE", "index.js", "wrapper.mjs"].map(file => [ws, "node_modules/ws/" + file]),
+    ...readdirSync(new URL("./node_modules/ws/lib/", import.meta.url)).filter(f => f.endsWith(".js"))
+      .map(file => [join(ws, "lib"), "node_modules/ws/lib/" + file]),
+    [script, "direct.mjs"],
     [script, "hook-status.mjs"],
     [script, "hook.mjs"],
     [script, "inbox.mjs"],
@@ -111,14 +119,14 @@ if (!flags.has("--disable-hook") && !flags.has("--status")) {
     [join(home, ".claude", "skills", "alter-bridge"), "SKILL.md"],
   ];
   for (const [dir, file] of targets) {
-    const dest = join(dir, file);
+    const dest = join(dir, file.split("/").pop());
     if (existsSync(dest) && !readFileSync(dest).equals(readFileSync(new URL(file, import.meta.url))) && !process.argv.includes("--update")) {
       throw new Error(`Review existing file ${dest} before running with --update`);
     }
   }
   for (const [dir, file] of targets) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    copyFileSync(new URL(file, import.meta.url), join(dir, file));
+    copyFileSync(new URL(file, import.meta.url), join(dir, file.split("/").pop()));
   }
   const path = join(script, "bridge.mjs");
   console.log("Run these commands to register the clients you use:");

@@ -61,9 +61,25 @@ export async function notify(role, chat, room, invoke = execute, after = 0, repl
   if (target === "codex") {
     // The Codex desktop queue creates a user-visible Steer item while busy.
     // The inbox has already been written. Only a reader can confirm delivery.
-    const { destination } = await import("./inbox.mjs");
-    if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(destination(chat)))
+    const { destination, claimDirect } = await import("./inbox.mjs");
+    const threadId = destination(chat);
+    if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(threadId))
       return "stored only; no unique Codex thread found for this title";
+    if (/^[a-f0-9]{16}$/.test(room) && process.platform !== "win32") {
+      const root = join(homedir(), ".alter-bridge");
+      let claimed = false;
+      try {
+        const { withDaemon, deliver } = await import("./direct.mjs");
+        const result = await withDaemon(rpc => deliver(rpc, threadId, room, async () => {
+          claimed = await claimDirect(root, room, threadId);
+          return claimed;
+        }));
+        if (result) return result;
+        if (claimed) await claimDirect(root, room, threadId, true);
+      } catch {
+        if (claimed) return "direct notice unconfirmed; do not resend";
+      }
+    }
     // Check only uncollected notices. Missing CLI access must not lose a send.
     let trust = "unknown";
     try {

@@ -67,7 +67,7 @@ export async function enqueue(root, chat, source, item, deliver) {
     batch = await locked(root, () => {
       for (const file of readdirSync(root).filter(f => name.test(f))) {
         const b = JSON.parse(readFileSync(join(root, file), "utf8"));
-        if (b.key !== key || b.closed || consumed(root, b) || b.items.length >= 8 || Date.now() - b.at > 3600000) continue;
+        if (b.key !== key || b.signalled || b.closed || consumed(root, b) || b.items.length >= 8 || Date.now() - b.at > 3600000) continue;
         if (!b.queued) {
           if (b.pending && Date.now() - b.at < 46000) return null;
           continue;
@@ -85,7 +85,7 @@ export async function enqueue(root, chat, source, item, deliver) {
   if (batch.queued) return "grouped with pending notice";
   let queued = false;
   try {
-    // Allow an active hook to confirm pickup. Never inject a user message.
+    // Allow an active hook to confirm pickup. Never duplicate an accepted notice.
     const target = JSON.parse(key)[0];
     if (uuid.test(target) && activeThreads(root)[target]) {
       const start = Date.now();
@@ -150,5 +150,16 @@ export async function pendingInboxes(root, thread) {
       pending.push({ ref: batch.id, at: batch.at });
     }
     return pending.sort((a, b) => a.at - b.at);
+  });
+}
+
+export async function claimDirect(root, id, threadId, release = false) {
+  if (!/^[a-f0-9]{16}$/.test(id)) return false;
+  return locked(root, () => {
+    const b = JSON.parse(readFileSync(join(root, id + ".inbox.json"), "utf8"));
+    if (b.id !== id || JSON.parse(b.key)[0] !== threadId || b.closed || consumed(root, b) ||
+        Date.now() - b.at > day || (release ? !b.direct : b.signalled)) return false;
+    save(root, { ...b, direct: !release, signalled: !release });
+    return true;
   });
 }

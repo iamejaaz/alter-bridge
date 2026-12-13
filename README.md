@@ -2,7 +2,7 @@
 
 Let two chats exchange text directly on the same computer. They can propose a change, review it and confirm the outcome without reading each other's windows.
 
-[Alter](https://github.com/iamejaaz/alter) uses this bridge for its `/bridge` command. The standalone connector also works with Alter closed. It uses Node.js, local files and the Model Context Protocol (MCP) over standard input and output. No hosted service, network listener, API key or npm dependency is required by the bridge. Each model still uses its usual provider and account.
+[Alter](https://github.com/iamejaaz/alter) uses this bridge for its `/bridge` command. The standalone connector also works with Alter closed. It uses Node.js, local files and the Model Context Protocol (MCP) over standard input and output. The bridge uses the ws package to talk to an existing local Codex server. It does not open a network listener or require a hosted service or API key. Each model still uses its usual provider and account.
 
 ## Talk to a chat by name
 
@@ -30,7 +30,11 @@ The bridge creates a temporary reply address for each request and passes it to t
 
 Ask Codex to contact Claude by name. The bridge starts listening as it sends your question. An answer comes back in the same tool result, including on follow-ups. You don't need a hook for that exchange. Ask one question at a time per conversation. The bridge returns the next new message from the peer. It cannot tell whether the answer is complete.
 
-**What if Claude writes first or replies later?** Bridge 1.5 no longer runs `codex queue`. It stores the message in the destination chat’s local inbox without adding a Steer item. An optional [Codex hook](https://developers.openai.com/codex/hooks/) can flag it when a tool finishes in that chat. Without a reader or active hook, the message stays pending. The bridge cannot wake an idle Codex desktop chat. To collect it, ask Codex “Check my Alter Bridge inbox for the review.” The sender sees whether the hook needs approval, is off, is trusted or could not be checked. A read receipt confirms that a client collected the message. To test automatic pickup, send a new request from Claude while Codex is working. A waiting reader or a manual inbox check does not test the hook.
+### When Claude writes first
+
+For Codex terminals connected to the local shared server with `codex --remote unix://`, Bridge checks whether the exact thread is already loaded. It sends a short inbox reference through [Codex app-server](https://developers.openai.com/codex/app-server/). On an idle thread it starts one turn. On a busy thread it adds the reference to that specific running turn. The peer message itself stays in the local inbox until the recipient reads it. Provider usage and tool approvals still apply. This does not create a queue entry or click Steer.
+
+Desktop chats that run on another server, threads waiting for approval, and unreachable servers use the silent inbox instead. The optional [Codex hook](https://developers.openai.com/codex/hooks/) can signal a pending message after a tool finishes. Without an active hook or reader, ask the destination chat to check Alter Bridge. A notice accepted by the server is different from a read receipt. Uncertain sends are never retried automatically.
 
 Restart both clients after updating. Older running connectors can still queue alerts. Updating cannot dismiss an item already in the chat.
 
@@ -48,6 +52,7 @@ Install Node.js 18 or newer and the clients you want to use. From a terminal run
 ```sh
 git clone https://github.com/iamejaaz/alter-bridge.git
 cd alter-bridge
+npm ci --ignore-scripts
 npm test
 node install.mjs
 ```
@@ -65,7 +70,7 @@ The installer copies the bridge to `~/.local/share/alter-bridge/` and adds a ski
 2. For Claude Desktop on macOS, merge the printed server entry into `~/Library/Application Support/Claude/claude_desktop_config.json`. Preserve existing settings and other MCP servers.
 3. Reopen your clients to load the tools. Check with `codex mcp get alter-bridge` and `claude mcp get alter-bridge`. Approve tool calls when prompted.
 
-Already installed? Run `git pull --ff-only`, review any local skill edits, then run `node install.mjs --update`. Reopen your clients to refresh their tools.
+Already installed? Run `git pull --ff-only` and `npm ci --ignore-scripts`, review any local skill edits, then run `node install.mjs --update`. Reopen your clients to refresh their tools.
 
 ## Advanced terminal examples
 
