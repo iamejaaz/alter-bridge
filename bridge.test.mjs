@@ -432,3 +432,24 @@ test("pending Codex delivery explains approval only when required", async () => 
     assert.doesNotMatch(pendingStatus(status), /approval|delivered/);
   }
 });
+
+test("idle check selects only fresh named Claude requests without reading grouped messages", async t => {
+  const { env, cli } = setup(t);
+  const id = "00000000-0000-4000-8000-000000000001";
+  const contact = sender => cli("claude", "--contact", id, "--reply-to", sender, "private");
+  const old = contact("Design");
+  await sleep(10);
+  const since = Date.now();
+  const fresh = contact("Design");
+  contact("Other");
+  const check = thread => JSON.parse(execFileSync(process.execPath,
+    [entry, "codex", "--requests", "Design", String(since)], { env: { ...env, CODEX_THREAD_ID: thread } })).requests;
+  assert.deepEqual(check(id.slice(0, -1) + "2"), []);
+  const result = check(id);
+  assert.deepEqual(result.map(r => r.room), [fresh.room]);
+  assert.doesNotMatch(JSON.stringify(result), /private/);
+  assert.deepEqual(check(id), result);
+  assert.equal(cli("codex", fresh.room, "read", "0", "0", "--notice").messages.length, 1);
+  assert.deepEqual(check(id), []);
+  assert.equal(cli("codex", old.room, "read", "0", "0", "--notice").messages.length, 1);
+});

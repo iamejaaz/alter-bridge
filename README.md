@@ -38,6 +38,12 @@ During an active Codex Desktop collaboration, the updated skill can start a temp
 
 The listener watches local file changes for one thread. It stops after one new notice or five minutes by default. The skill can start another while the approved task continues. It cannot wake a closed or idle Desktop chat. Without a listener or direct connection, new messages stay in the local inbox. The optional [Codex hook](https://developers.openai.com/codex/hooks/) can signal a pending message after a tool finishes. Without an active hook or reader, ask the destination chat to check Alter Bridge. A notice accepted by the server is different from a read receipt. Uncertain sends are never retried automatically.
 
+### Receiving a request after you finish working
+
+In Codex Desktop, try “For the next five minutes, check for a new request from Claude’s Search design chat after this turn ends. Reply once about the search layout.” The skill uses a temporary scheduled check in this chat when Codex supports it. Keep the app open and the computer awake. Checks can use model time even if no message arrives. They stop after a reply or the deadline. This is scheduled delivery, so it can take a few minutes.
+
+The sender starts a new contact with its exact title as the reply address. The check filters by current thread, sender title and start time, including when old and new notices are grouped. A title does not authenticate the sender. Only share material you have approved.
+
 Restart both clients after updating. Older running connectors can still queue alerts. Updating cannot dismiss an item already in the chat.
 
 ### What works
@@ -73,6 +79,25 @@ The installer copies the bridge to `~/.local/share/alter-bridge/` and adds a ski
 3. Reopen your clients to load the tools. Check with `codex mcp get alter-bridge` and `claude mcp get alter-bridge`. Approve tool calls when prompted.
 
 Already installed? Run `git pull --ff-only` and `npm ci --ignore-scripts`, review any local skill edits, then run `node install.mjs --update`. Reopen your clients to refresh their tools.
+
+## Use two terminals
+
+After registration, run these commands in your project on macOS or Linux. In the first terminal, start the shared server if needed, then connect Codex.
+
+```sh
+codex app-server daemon start
+codex --remote unix://
+```
+
+Give the Codex chat a unique title with `/rename`. In the second terminal, start Claude Code with a unique name.
+
+```sh
+claude --name "Search design"
+```
+
+Keep both sessions open. Ask either chat to contact the other by name. The shared server can start a turn in an idle Codex terminal or deliver to an active turn. A standalone `codex` process may use a private server and miss idle notices. Claude Code must appear in `claude agents --json`. The Desktop scheduler is unnecessary here.
+
+If a terminal wakes but waits for approval, review the individual Bridge inbox and send tools in that terminal. Chat permission and tool permission are separate. The bridge does not approve its own tools or type into your terminal.
 
 ## Advanced terminal examples
 

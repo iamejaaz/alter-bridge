@@ -65,3 +65,18 @@ test("only one of hook and direct notice can claim a pending batch", async t => 
   assert.equal(await signalInbox(root,id),key);
   assert.equal(await claimDirect(root,key,id),false);
 });
+
+test("a terminal on a later page wakes once and repeated cursors stop safely", async () => {
+  for (const found of [true, false]) {
+    const s = server("idle");
+    let pages = 0;
+    const result = await deliver(async (method, params) => {
+      if (method !== "thread/loaded/list") return s.rpc(method, params);
+      assert.ok(++pages <= 2);
+      return { data: found && params.cursor === "next" ? [id] : [], nextCursor: "next" };
+    }, id, ref);
+    assert.equal(pages, 2);
+    assert.equal(Boolean(result), found);
+    assert.equal(s.methods.filter(m => m === "turn/start").length, Number(found));
+  }
+});

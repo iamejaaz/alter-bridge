@@ -6,8 +6,15 @@ import WebSocket from "ws";
 export async function deliver(rpc, threadId, ref, claim = async () => true) {
   if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(threadId) ||
       !/^[a-f0-9]{16}$/.test(ref)) return null;
-  const loaded = await rpc("thread/loaded/list", {});
-  if (!loaded.data.includes(threadId)) return null;
+  const seen = new Set();
+  let cursor;
+  for (;;) {
+    const loaded = await rpc("thread/loaded/list", cursor ? { cursor } : {});
+    if (loaded.data.includes(threadId)) break;
+    cursor = loaded.nextCursor;
+    if (!cursor || seen.has(cursor)) return null;
+    seen.add(cursor);
+  }
   const { thread } = await rpc("thread/read", { threadId, includeTurns: false });
   if (thread.id !== threadId) return null;
   const input = [{ type: "text", text: "Alter Bridge · Check inbox " + ref +
@@ -63,7 +70,7 @@ export async function withDaemon(action) {
   });
   try {
     await once(ws, "open");
-    await rpc("initialize", { clientInfo: { name: "alter_bridge", title: "Alter Bridge", version: "1.7.0" },
+    await rpc("initialize", { clientInfo: { name: "alter_bridge", title: "Alter Bridge", version: "1.8.0" },
       capabilities: { experimentalApi: true } });
     ws.send('{"jsonrpc":"2.0","method":"initialized"}');
     return await action(rpc);

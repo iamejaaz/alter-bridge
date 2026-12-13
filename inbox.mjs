@@ -208,3 +208,28 @@ export async function listenInbox(root, thread, timeout) {
     try { scan(true); } catch (err) { finish(err); }
   });
 }
+
+export async function newRequests(root, thread, sender, since) {
+  if (typeof thread !== "string" || !uuid.test(thread)) throw Error("Current Codex thread unavailable");
+  if (!Number.isSafeInteger(since) || since <= 0) throw Error("Invalid start time");
+  const key = JSON.stringify([thread.toLowerCase(), JSON.stringify(["claude", sender])]);
+  return locked(root, () => {
+    const found = new Map();
+    for (const file of readdirSync(root).filter(f => name.test(f))) {
+      const batch = JSON.parse(readFileSync(join(root, file), "utf8"));
+      if (batch.key !== key || batch.closed || file !== batch.id + ".inbox.json") continue;
+      for (const item of batch.items) {
+        if (item.reply !== false || item.after !== 0 || !uuid.test(item.room)) continue;
+        const prefix = join(root, item.room);
+        if (!existsSync(prefix + ".claude.1.json") || existsSync(prefix + ".claude.1.read")) continue;
+        let route;
+        try { route = JSON.parse(readFileSync(prefix + ".route.json", "utf8")); }
+        catch (err) { if (err.code === "ENOENT") continue; throw err; }
+        if (route.origin !== "claude" || route.replyTo !== sender || !Number.isSafeInteger(route.at) ||
+            route.at < since || Date.now() - route.at > day || route.at > Date.now()) continue;
+        found.set(item.room, { room: item.room, at: route.at });
+      }
+    }
+    return [...found.values()];
+  });
+}

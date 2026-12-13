@@ -132,6 +132,7 @@ if (!flags.has("--disable-hook") && !flags.has("--status")) {
   console.log("Run these commands to register the clients you use:");
   console.log(`codex mcp add alter-bridge -- ${quote(process.execPath)} ${quote(path)} codex`);
   console.log(`claude mcp add --scope user --transport stdio alter-bridge -- ${quote(process.execPath)} ${quote(path)} claude`);
+  console.log('For two terminals on macOS or Linux, use codex --remote unix:// with the local daemon and claude --name "Search design". See README for setup.');
   console.log("For Claude Desktop, merge this entry into your existing configuration:");
   console.log(JSON.stringify({ mcpServers: { "alter-bridge": { command: process.execPath, args: [path, "claude"] } } }, null, 2));
 }
