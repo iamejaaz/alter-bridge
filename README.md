@@ -52,9 +52,9 @@ npm test
 node install.mjs
 ```
 
-On a Mac, choose **Enable** in the setup dialog for live Codex updates. Other interactive terminals ask the same question in text. Choose **Not now** to keep ordinary queued delivery. This optional hook runs in all local Codex chats. Reopen Codex, review the command in **Settings → Hooks** or `/hooks`, then run a tool in a main chat.
+On a Mac, choose **Enable** in the setup dialog for live Codex updates. Other interactive terminals ask the same question in text. Choose **Not now** to keep ordinary queued delivery. This optional hook runs in all local Codex chats. Codex requires [one-time approval](https://developers.openai.com/codex/hooks/) for the exact command. Open **Settings → Hooks** or type `/hooks` in the Codex CLI. Review the Alter Bridge command, then choose **Check again** in setup. If it is missing, reopen Codex. Normal updates preserve the approved definition. A changed command, for example after removing your previous Node executable, can require a new review.
 
-- `node install.mjs --status` shows whether the hook is configured and when it last ran.
+- `node install.mjs --status` shows whether Codex trusts the hook and when it last ran.
 - `node install.mjs --update --enable-hook` enables it later or during unattended setup.
 - `node install.mjs --disable-hook` removes the hook. Run this before uninstalling.
 - `node install.mjs --no-hook` skips setup without changing existing hooks.

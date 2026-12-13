@@ -58,3 +58,34 @@ test("hook opt-in and removal preserve user hooks and report activity", t => {
   run("--disable-hook");
   assert.deepEqual(read(), existing);
 });
+
+test("updates preserve the existing hook position, command and user settings", t => {
+  const { run, config } = fixture(t);
+  run("--enable-hook");
+  const data = JSON.parse(readFileSync(config, "utf8"));
+  data.hooks.PostToolUse[0].hooks[0].timeout = 9;
+  data.hooks.PostToolUse.push({ hooks: [{ type: "command", command: "echo later" }] });
+  const original = JSON.stringify(data);
+  writeFileSync(config, original);
+  run("--update");
+  assert.equal(readFileSync(config, "utf8"), original);
+});
+
+test("approval is checked against the exact hook, rather than other trusted hooks", { skip: process.platform === "win32" }, async t => {
+  const { home, config } = fixture(t);
+  const { hookStatus } = await import("./hook-status.mjs");
+  const cli = join(home, "codex");
+  writeFileSync(cli, `#!/usr/bin/env node
+const input = require("node:readline").createInterface({ input: process.stdin });
+input.on("line", line => {
+  const { id, method } = JSON.parse(line);
+  if (!id) return;
+  const row = { eventName: "postToolUse", enabled: true, sourcePath: ${JSON.stringify(config)}, trustStatus: "trusted" };
+  const hooks = [{ ...row, command: "approved" }, { ...row, command: "pending", trustStatus: "untrusted" },
+    { ...row, command: "off", enabled: false }, { ...row, command: "wrong", sourcePath: "/other" }];
+  console.log(JSON.stringify({ id, result: method === "hooks/list" ? { data: [{ hooks }] } : {} }));
+});`, { mode: 0o700 });
+  for (const [command, expected] of Object.entries({approved:"trusted", pending:"review", off:"disabled", wrong:"unknown"}))
+    assert.equal(await hookStatus(config, command, cli), expected);
+  assert.equal(await hookStatus(config, "approved", join(home, "missing")), "unknown");
+});

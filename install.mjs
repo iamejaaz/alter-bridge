@@ -1,3 +1,4 @@
+import { hookStatus } from "./hook-status.mjs";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, lstatSync, renameSync, writeFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -56,6 +57,37 @@ function configure(enable, data, groups) {
   rmSync(active, { force: true });
 }
 
+async function review(command, interactive) {
+  for (;;) {
+    const status = await hookStatus(config, command);
+    const stamp = lstatSync(active, { throwIfNoEntry: false });
+    if (status === "trusted") {
+      console.log("Codex approved Alter Bridge. No further approval is needed while the hook stays unchanged.");
+    } else if (status === "disabled") {
+      console.log("Codex has disabled this hook. Live notices are off.");
+    } else if (status === "unknown") {
+      console.log("Could not verify approval. Check Alter Bridge in Codex Settings → Hooks or run /hooks in the Codex CLI.");
+    } else {
+      console.log("Waiting for one-time approval in Codex. Open Settings → Hooks or /hooks and review the Alter Bridge command.");
+      console.log(command);
+    }
+    console.log(stamp?.isFile() ? "Last seen " + stamp.mtime.toISOString() : "No activity yet.");
+    if (!interactive || status !== "review") return;
+    const question = "Codex needs your approval once. In Codex, open Settings → Hooks or type /hooks in the CLI. Review the Alter Bridge hook.mjs command and trust it if it matches. Then choose Check again. Until then, messages may wait in the queue.";
+    if (process.platform === "darwin") {
+      const result = spawnSync("/usr/bin/osascript", ["-e",
+        'button returned of (display dialog "' + question + '" with title "Finish Alter Bridge setup" buttons {"Later", "Check again"} default button "Check again" cancel button "Later")'
+      ], { encoding: "utf8" });
+      if (result.status === 0 && result.stdout.trim() === "Check again") continue;
+      if (result.status === 0 || result.stderr?.includes("(-128)")) return;
+    }
+    const terminal = createInterface({ input: process.stdin, output: process.stdout });
+    try {
+      if (!/^y(es)?$/i.test((await terminal.question("Check approval again? [y/N] ")).trim())) return;
+    } finally { terminal.close(); }
+  }
+}
+
 async function setupHook() {
   const file = lstatSync(config, { throwIfNoEntry: false });
   if (file && !file.isFile()) throw Error("Expected a regular file at " + config);
@@ -65,13 +97,10 @@ async function setupHook() {
       ("hooks" in data && (!data.hooks || typeof data.hooks !== "object" || Array.isArray(data.hooks))) ||
       !Array.isArray(groups) || groups.some(g => !Array.isArray(g?.hooks)))
     throw Error("Invalid hooks configuration at " + config);
-  const enabled = groups.some(g => g.hooks.some(managed));
+  const enabled = groups.flatMap(g => g.hooks).find(managed);
   if (flags.has("--status")) {
     console.log("Codex hook " + (enabled ? "configured" : "disabled"));
-    if (enabled) {
-      const stamp = lstatSync(active, { throwIfNoEntry: false });
-      console.log(stamp?.isFile() ? "Last seen " + stamp.mtime.toISOString() : "No activity yet. Review the hook in Codex Settings → Hooks or /hooks.");
-    }
+    if (enabled) await review(enabled.command, false);
     return;
   }
   if (flags.has("--disable-hook")) {
@@ -80,8 +109,11 @@ async function setupHook() {
     return;
   }
   if (enabled || flags.has("--enable-hook") || (process.stdin.isTTY && process.stdout.isTTY && await ask())) {
-    configure(true, data, groups);
-    console.log("Reopen Codex and review the Alter Bridge command in Settings → Hooks or /hooks. Check with node install.mjs --status.");
+    // Preserve the approved definition, including its position and Node path.
+    const prior = enabled?.command.slice(0, -quote(join(script, "hook.mjs")).length - 1);
+    const keep = prior && (enabled.command === command || existsSync(prior.slice(1, -1)));
+    if (!keep) configure(true, data, groups);
+    await review(keep ? enabled.command : command, process.stdin.isTTY && process.stdout.isTTY);
   } else console.log("Optional live updates for Codex: node install.mjs --enable-hook");
 }
 
