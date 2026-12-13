@@ -4,7 +4,7 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createInterface } from "node:readline";
-import { copyFileSync, readFileSync, writeFileSync, mkdtempSync, rmSync, utimesSync } from "node:fs";
+import { existsSync, copyFileSync, readFileSync, writeFileSync, mkdtempSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -87,7 +87,8 @@ test("concurrent sends, paging, restarts, CLI and expiry", { timeout: 8000 }, as
   assert.equal(cli("claude", room, "read", "4").nextAfter, 8);
   cli("claude", room, "send", "ack");
   assert.equal((await a.read({ room })).messages[0].text, "ack");
-  utimesSync(join(dir, ".alter-bridge", "case1.claude.1.json"), 1, 1);
+  cli("claude", room, "send", "Expired");
+  utimesSync(join(dir, ".alter-bridge", "case1.claude.2.json"), 1, 1);
   assert.deepEqual(cli("codex", room, "read").messages, []);
 });
 
@@ -145,7 +146,7 @@ test("named contacts create separate reply paths without passing question text t
   copyFileSync(entry, path);
   writeFileSync(join(dir, "notify.mjs"), `
     export async function notify(...args) {
-      if (args.length !== 6 || args[0] !== "codex" || args[1] !== "Filter plan") throw Error("unexpected arguments");
+      if (args.length !== 7 || args[6] !== "claude" || args[0] !== "codex" || args[1] !== "Filter plan") throw Error("unexpected arguments");
       return "notified";
     }`);
   const ask = text => JSON.parse(execFileSync(process.execPath,
@@ -216,9 +217,9 @@ test("a waiting reader suppresses the reply alert without swallowing later repli
   assert.equal(result.notified, false);
   assert.equal((await waiting).messages[0].text, "First");
   await client("codex", room).send({ text: "Second" });
-  assert.deepEqual(cli("claude", room, "read", "0", "0", "--notice").messages.map(m => m.text), ["First"]);
+  assert.deepEqual(cli("claude", room, "read", "0", "0", "--notice").messages, []);
   assert.equal((await reader.read({ room, notice: true, after: 1 })).messages[0].text, "Second");
-  assert.equal((await reader.read({ room })).messages.length, 2);
+  assert.equal((await reader.read({ room })).messages.length, 0);
 });
 
 test("busy Codex chats receive one compact notice per sender and destination", async t => {
@@ -305,10 +306,76 @@ test("a surviving read receipt cannot mark a new message as read", t => {
   const room = "receipt-case";
   cli("claude", room, "send", "Old");
   cli("codex", room, "read");
-  utimesSync(join(dir, ".alter-bridge", room + ".claude.1.json"), 1, 1);
+  assert.equal(existsSync(join(dir, ".alter-bridge", room + ".claude.1.json")), false);
   assert.deepEqual(cli("codex", room, "read").messages, []);
   assert.equal(cli("claude", room, "send", "New").seq, 2);
   assert.deepEqual(cli("claude", room, "read").lastSent, { seq: 2, readConfirmed: false });
   assert.equal(cli("codex", room, "read", "1").messages[0].text, "New");
   assert.equal(cli("claude", room, "read").lastSent.readConfirmed, true);
+});
+
+for (const provider of ["codex", "claude"]) {
+  test(provider + " chats exchange requests, replies and follow-ups without reading their own messages", t => {
+    const { dir, env } = setup(t);
+    const path = join(dir, "bridge.mjs");
+    copyFileSync(entry, path);
+    copyFileSync(new URL("./inbox.mjs", import.meta.url), join(dir, "inbox.mjs"));
+    writeFileSync(join(dir, "notify.mjs"), `
+      export async function notify(sender, title, ref, invoke, after, reply, target) {
+        return { sender, title, ref, after, reply, target };
+      }`);
+    const run = (...args) => JSON.parse(execFileSync(process.execPath, [path, ...args], { env, stdio: "pipe" }));
+    const receive = ({ status }, title, text, kind) => {
+      assert.equal(status.sender, provider);
+      assert.equal(status.target, provider);
+      assert.equal(status.title, title);
+      const { ref, after, reply } = status;
+      if (provider === "codex") {
+        const { messages } = run(provider, "--inbox", ref);
+        assert.deepEqual(messages.map(m => [m.text, m.kind]), [[text, kind]]);
+        assert.deepEqual(run(provider, "--inbox", ref).messages, []);
+        return messages[0].room;
+      }
+      assert.equal(reply, kind === "reply");
+      const { messages } = run(provider, ref, "read", after, "0", "--notice");
+      assert.deepEqual(messages.map(m => m.text), [text]);
+      return ref;
+    };
+    const ask = (chat, target) => run(provider, "--contact", chat, "--provider", target, "--reply-to", "Design", "Question");
+    assert.throws(() => ask("Design", provider));
+    assert.throws(() => ask("Review", "unknown"));
+    const first = ask("Review", provider);
+    const sender = first.room;
+    assert.deepEqual(run(provider, sender, "read").messages, []);
+    assert.throws(() => run(provider === "codex" ? "claude" : "codex", sender, "read"));
+    const recipient = receive(first, "Review", "Question", "request");
+    assert.notEqual(sender, recipient);
+    assert.equal(run(provider, sender, "read").lastSent.readConfirmed, true);
+    for (const room of [sender, recipient]) {
+      const file = join(dir, ".alter-bridge", room + ".route.json");
+      writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file)), at: Date.now() - 120000 }));
+    }
+    const reply = run(provider, recipient, "send", "Response");
+    assert.deepEqual(run(provider, recipient, "read", "1").messages, []);
+    assert.equal(receive(reply, "Design", "Response", "reply"), sender);
+    const next = run(provider, sender, "send", "Follow-up");
+    assert.equal(next.seq, 2);
+    assert.equal(receive(next, "Review", "Follow-up", "request"), recipient);
+  });
+}
+
+test("a concurrent notice and poll consume the body once and clean up legacy reads", async t => {
+  const { dir, cli, client } = setup(t);
+  const room = "consume";
+  const prefix = join(dir, ".alter-bridge", room + ".codex.1");
+  cli("codex", room, "send", "Only once");
+  assert.ok(existsSync(prefix + ".json"));
+  const reads = await Promise.all([false, true].map(notice => client("claude").read({ room, notice })));
+  assert.deepEqual(reads.flatMap(result => result.messages.map(message => message.text)), ["Only once"]);
+  assert.equal(existsSync(prefix + ".json"), false);
+  assert.equal(readFileSync(prefix + ".read").length, 0);
+  writeFileSync(prefix + ".json", JSON.stringify({ at: Date.now(), text: "Previously read" }));
+  assert.equal(cli("codex", room, "send", "Next").seq, 2);
+  assert.equal(existsSync(prefix + ".json"), false);
+  assert.equal(cli("claude", room, "read").messages[0].text, "Next");
 });

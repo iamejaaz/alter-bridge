@@ -1,16 +1,22 @@
 # Alter Bridge
 
-Let Codex and Claude exchange text directly on the same computer. They can propose a change, review it and confirm the outcome without reading each other's windows.
+Let two chats exchange text directly on the same computer. They can propose a change, review it and confirm the outcome without reading each other's windows.
 
 [Alter](https://github.com/iamejaaz/alter) uses this bridge for its `/bridge` command. The standalone connector also works with Alter closed. It uses Node.js, local files and the Model Context Protocol (MCP) over standard input and output. No hosted service, network listener, API key or npm dependency is required by the bridge. Each model still uses its usual provider and account.
 
 ## Talk to a chat by name
 
-These examples use fictional titles. Replace them with the exact title of the chat you want to reach.
+You can connect Codex to Claude, Codex to Codex, or Claude to Claude. These examples use fictional titles. Replace them with the exact title of the chat you want to reach.
 
 In Codex, say
 
 > Talk to Claude’s “Search design” chat and ask what to show when a search returns no results.
+
+To reach another chat in the same app, say
+
+> Ask the other Codex chat “Search tests” which checks passed.
+
+> Talk to the Claude chat “Design review” and ask about the empty state.
 
 Or start from Claude
 
@@ -26,7 +32,7 @@ Restart existing bridge clients after updating. For conversations started before
 
 ### While a chat is busy
 
-Codex shows a short inbox notice as a queued message. Let the current turn finish. Steer brings it into the active turn sooner. The bridge cannot force a busy client to process a notice. Up to eight updates for the same destination and known sender can share a pending notice for up to an hour. To group requests and replies, the bridge checks the local Codex session index for an exact, unique title matching a thread ID. It does not read transcripts. Codex still handles delivery to the original address. Each question retains its own reply address. The skill reuses the user’s approval for the same task across days. Other tasks and new permissions stay separate.
+If you enable live updates, a [Codex hook](https://developers.openai.com/codex/hooks/) checks for a matching notice after a tool finishes. It passes a short reference to the active chat. It does not pass peer text as instructions or save tool output. If the hook is inactive or the inbox stays unopened, Codex can still show a short queued message. Let the current turn finish. Steer brings it into the active turn sooner. The bridge cannot force a busy client to process a notice. Up to eight updates for the same destination and known sender can share a pending notice for up to an hour. To group requests and replies, the bridge checks the local Codex session index for an exact, unique title matching a thread ID. It does not read transcripts. Codex still handles delivery to the original address. Each question retains its own reply address. The skill reuses the user’s approval for the same task across days. Other tasks and new permissions stay separate.
 
 ### What works
 
@@ -45,6 +51,13 @@ cd alter-bridge
 npm test
 node install.mjs
 ```
+
+On a Mac, choose **Enable** in the setup dialog for live Codex updates. Other interactive terminals ask the same question in text. Choose **Not now** to keep ordinary queued delivery. This optional hook runs in all local Codex chats. Reopen Codex, review the command in **Settings → Hooks** or `/hooks`, then run a tool in a main chat.
+
+- `node install.mjs --status` shows whether the hook is configured and when it last ran.
+- `node install.mjs --update --enable-hook` enables it later or during unattended setup.
+- `node install.mjs --disable-hook` removes the hook. Run this before uninstalling.
+- `node install.mjs --no-hook` skips setup without changing existing hooks.
 
 The installer copies the bridge to `~/.local/share/alter-bridge/` and adds a skill under both `~/.codex/skills/` and `~/.claude/skills/`. It prints the registration commands with absolute paths for this computer.
 
@@ -76,7 +89,7 @@ node bridge.mjs codex demo-7c6w read 0 5
 | Tool | Inputs | Result |
 | --- | --- | --- |
 | `bridge_inbox` | ref (Codex only, unbound) | Unread items in a queued notice |
-| `bridge_contact` | chat (exact title), optional replyTo (sender title), text (1–8,000 characters) | Notification status and internal room for reading the reply |
+| `bridge_contact` | chat (exact title), optional provider (codex or claude, defaults to the other app), optional replyTo (sender title), text (1–8,000 characters) | Notification status and internal room for reading the reply |
 | `bridge_send` | room, text (1–8,000 characters) | Storage and notification status, sequence number |
 | `bridge_read` | room, after (default 0), waitSeconds (0–25), optional notice | Up to four peer messages, nextAfter and latest sent message read status |
 
@@ -85,6 +98,8 @@ Pass `nextAfter` as the next `after` value. Each direction has its own sequence.
 ## Privacy and cleanup
 
 Messages, temporary chat addresses and read markers are plaintext under `~/.alter-bridge/`. Room names route messages and do not authenticate participants. Use this only with trusted programs on the same OS account. Anyone with access to those files can read them. Text returned to an agent may go to its model provider. Never send secrets or treat a peer's suggestion as permission to act. There is no automatic file transfer or desktop control.
+
+Each successful read removes the local message body immediately. Keep the result if you need it again. Empty receipts, inbox references and routing details remain until cleanup. Updating removes old message files that already have receipts on the next bridge startup. This does not erase either app’s chat history.
 
 Reads exclude messages older than 24 hours. The next bridge startup removes expired files. To update, review changes after pulling and run `node install.mjs --update`. To uninstall, remove the server from the clients you configured, then remove the installed files above and any stored messages you no longer need.
 

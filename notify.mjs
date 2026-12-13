@@ -39,15 +39,16 @@ async function execute(name, args) {
   }
 }
 
-export async function notify(role, chat, room, invoke = execute, after = 0, reply = false) {
-  const target = role === "codex" ? "claude" : "codex";
+export async function notify(role, chat, room, invoke = execute, after = 0, reply = false,
+    target = role === "codex" ? "claude" : "codex") {
+  const source = role === "codex" ? "Codex" : "Claude";
   if (target === "codex") {
-    const notice = "Alter Bridge · Claude update · Use the alter-bridge skill, inbox " + room;
+    const notice = "Alter Bridge · " + source + " update · Use the alter-bridge skill, inbox " + room;
     const { stderr } = await invoke("codex", ["queue", "--thread", chat, "--message", notice, "--resume"]);
     return /failed|could not|unable|not running/i.test(stderr) ? "queued; resume unconfirmed" : "queued";
   }
   const notice = [
-    "Alter Bridge " + (reply ? "reply" : "request") + " from Codex. Use the alter-bridge skill.",
+    "Alter Bridge " + (reply ? "reply" : "request") + " from " + source + ". Use the alter-bridge skill.",
     "Continue the user-approved task. Ask only if approval is missing or scope changes.",
     "Read room " + room + " after " + after + " with notice=true.",
     'Terminal fallback: node "$HOME/.local/share/alter-bridge/bridge.mjs" claude ' + room + " read " + after + " 0 --notice",

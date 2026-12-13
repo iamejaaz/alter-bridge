@@ -1,9 +1,9 @@
 {
   "name": "alter-bridge",
-  "version": "1.3.2",
+  "version": "1.4.0",
   "description": "Local, two-way text messaging between Codex and Claude over MCP or the command line",
   "type": "module",
   "license": "MIT",
   "engines": { "node": ">=18" },
-  "scripts": { "test": "node --test bridge.test.mjs" }
+  "scripts": { "test": "node --test bridge.test.mjs hook.test.mjs install.test.mjs" }
 }
