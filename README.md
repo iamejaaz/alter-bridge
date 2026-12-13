@@ -26,7 +26,7 @@ Restart existing bridge clients after updating. For conversations started before
 
 ### While a chat is busy
 
-Codex shows a short inbox notice as a queued message. Let the current turn finish. Steer brings it into the active turn sooner. The bridge cannot force a busy client to process a notice. Up to eight updates for the same destination and known sender can share a pending notice for five minutes. Each question retains its own reply address. The skill reuses the user’s approval for the same task across days. Other tasks and new permissions stay separate.
+Codex shows a short inbox notice as a queued message. Let the current turn finish. Steer brings it into the active turn sooner. The bridge cannot force a busy client to process a notice. Up to eight updates for the same destination and known sender can share a pending notice for up to an hour. To group requests and replies, the bridge checks the local Codex session index for an exact, unique title matching a thread ID. It does not read transcripts. Codex still handles delivery to the original address. Each question retains its own reply address. The skill reuses the user’s approval for the same task across days. Other tasks and new permissions stay separate.
 
 ### What works
 

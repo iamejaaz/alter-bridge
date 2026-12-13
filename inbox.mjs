@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { statSync, readdirSync, readFileSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -30,27 +31,57 @@ function save(root, batch) {
   renameSync(tmp, path);
 }
 
+const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+
+export function destination(chat, home = process.env.CODEX_HOME || join(homedir(), ".codex")) {
+  if (uuid.test(chat)) return chat.toLowerCase();
+  try {
+    const latest = new Map();
+    for (const line of readFileSync(join(home, "session_index.jsonl"), "utf8").split("\n")) {
+      if (!line.trim()) continue;
+      const { id, thread_name } = JSON.parse(line);
+      if (uuid.test(id)) latest.set(id.toLowerCase(), thread_name);
+    }
+    const matches = [...latest].filter(([, title]) => title === chat);
+    if (matches.length === 1) return matches[0][0];
+  } catch { /* Let Codex handle the literal title if the optional index is unavailable. */ }
+  return chat;
+}
+
 export async function enqueue(root, chat, source, item, deliver) {
-  const key = JSON.stringify([chat, source]);
-  const batch = await locked(root, () => {
-    for (const file of readdirSync(root).filter(f => name.test(f))) {
-      const b = JSON.parse(readFileSync(join(root, file), "utf8"));
-      if (b.key !== key || !b.queued || b.closed || b.items.length >= 8 || Date.now() - b.at > 300000) continue;
-      b.items.push(item);
+  const key = JSON.stringify([destination(chat), source]);
+  let batch;
+  while (!batch) {
+    batch = await locked(root, () => {
+      for (const file of readdirSync(root).filter(f => name.test(f))) {
+        const b = JSON.parse(readFileSync(join(root, file), "utf8"));
+        if (b.key !== key || b.closed || b.items.length >= 8 || Date.now() - b.at > 3600000) continue;
+        if (!b.queued) {
+          if (b.pending && Date.now() - b.at < 46000) return null;
+          continue;
+        }
+        b.items.push(item);
+        save(root, b);
+        return b;
+      }
+      const b = { id: randomBytes(8).toString("hex"), key, at: Date.now(), pending: true, items: [item] };
       save(root, b);
       return b;
-    }
-    const b = { id: randomBytes(8).toString("hex"), key, at: Date.now(), items: [item] };
-    save(root, b);
-    return b;
-  });
+    });
+    if (!batch) await sleep(100);
+  }
   if (batch.queued) return "grouped with pending notice";
-  const status = await deliver(batch.id);
-  await locked(root, () => {
-    const b = JSON.parse(readFileSync(join(root, batch.id + ".inbox.json"), "utf8"));
-    save(root, { ...b, queued: true });
-  });
-  return status;
+  let queued = false;
+  try {
+    const status = await deliver(batch.id);
+    queued = true;
+    return status;
+  } finally {
+    await locked(root, () => {
+      const b = JSON.parse(readFileSync(join(root, batch.id + ".inbox.json"), "utf8"));
+      save(root, { ...b, pending: false, queued });
+    });
+  }
 }
 
 export async function openInbox(root, id) {

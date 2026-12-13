@@ -244,3 +244,34 @@ test("busy Codex chats receive one compact notice per sender and destination", a
   assert.equal(refs.length, 4);
   assert.equal(cli("codex", "--inbox", refs[3]).messages[0].text, "five");
 });
+
+test("title and ID share one wake-up even during concurrent delivery", async t => {
+  const { dir } = setup(t);
+  const { enqueue, openInbox, destination } = await import("./inbox.mjs");
+  const id = "00000000-1234-4000-a111-000000000001";
+  const other = "00000000-1234-4000-a111-000000000002";
+  const index = (...rows) => writeFileSync(join(dir, "session_index.jsonl"),
+    rows.map(([id, thread_name]) => JSON.stringify({ id, thread_name })).join("\n"));
+  index([id, "Old"], [id, "Plan"], [other, "Review"]);
+  assert.equal(destination("Old", dir), "Old");
+  assert.equal(destination("Plan", dir), id);
+  const refs = [];
+  const deliver = async ref => {
+    refs.push(ref);
+    await new Promise(resolve => setTimeout(resolve, 150));
+    return "queued";
+  };
+  await Promise.all([enqueue(dir, destination("Plan", dir), "Reviewer", { room: "one" }, deliver),
+    enqueue(dir, id, "Reviewer", { room: "two" }, deliver)]);
+  assert.equal(refs.length, 1);
+  assert.equal((await openInbox(dir, refs[0])).length, 2);
+  index([id, "Plan"], [other, "Plan"]);
+  assert.equal(destination("Plan", dir), "Plan");
+});
+
+test("a failed wake-up does not strand the next request", async t => {
+  const { dir } = setup(t);
+  const { enqueue } = await import("./inbox.mjs");
+  await assert.rejects(enqueue(dir, "Plan", "Reviewer", {}, async () => { throw Error("failed"); }));
+  assert.equal(await enqueue(dir, "Plan", "Reviewer", {}, async () => "queued"), "queued");
+});
