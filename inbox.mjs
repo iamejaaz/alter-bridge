@@ -85,8 +85,7 @@ export async function enqueue(root, chat, source, item, deliver) {
   if (batch.queued) return "grouped with pending notice";
   let queued = false;
   try {
-    // Give active Codex turns a chance to collect the notice before queueing.
-    // Fall back unless the inbox was actually opened.
+    // Allow an active hook to confirm pickup. Never inject a user message.
     const target = JSON.parse(key)[0];
     if (uuid.test(target) && activeThreads(root)[target]) {
       const start = Date.now();
@@ -135,5 +134,21 @@ export async function signalInbox(root, thread) {
       save(root, { ...batch, signalled: true });
       return batch.id;
     }
+  });
+}
+
+// Discover pending work only for the calling thread. Do not expose peer text,
+// consume messages or mark the tool hook as active during a manual check.
+export async function pendingInboxes(root, thread) {
+  if (typeof thread !== "string" || !uuid.test(thread)) throw Error("Current Codex thread unavailable");
+  return locked(root, () => {
+    const pending = [];
+    for (const file of readdirSync(root).filter(f => name.test(f))) {
+      const batch = JSON.parse(readFileSync(join(root, file), "utf8"));
+      if (file !== batch.id + ".inbox.json" || batch.closed || consumed(root, batch) ||
+          Date.now() - batch.at > day || JSON.parse(batch.key)[0] !== thread.toLowerCase()) continue;
+      pending.push({ ref: batch.id, at: batch.at });
+    }
+    return pending.sort((a, b) => a.at - b.at);
   });
 }

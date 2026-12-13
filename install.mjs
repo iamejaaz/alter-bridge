@@ -2,8 +2,6 @@ import { hookStatus } from "./hook-status.mjs";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, lstatSync, renameSync, writeFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { spawnSync } from "node:child_process";
-import { createInterface } from "node:readline/promises";
 import { randomUUID } from "node:crypto";
 
 const home = homedir();
@@ -24,19 +22,6 @@ const flags = new Set(process.argv.slice(2));
 const choices = ["--enable-hook", "--disable-hook", "--status", "--no-hook"];
 if ([...flags].some(f => f !== "--update" && !choices.includes(f)) || choices.filter(f => flags.has(f)).length > 1)
   throw Error("Usage: node install.mjs [--update] [--enable-hook | --disable-hook | --status | --no-hook]");
-
-async function ask() {
-  const question = "Let Codex check for Alter Bridge updates after each tool call in all chats? Review the hook in Codex before it runs.";
-  if (process.platform === "darwin") {
-    const result = spawnSync("/usr/bin/osascript", ["-e",
-      'button returned of (display dialog "' + question + '" with title "Alter Bridge" buttons {"Not now", "Enable"} default button "Not now" cancel button "Not now")'
-    ], { encoding: "utf8" });
-    if (result.status === 0 || result.stderr?.includes("(-128)")) return result.stdout.trim() === "Enable";
-  }
-  const terminal = createInterface({ input: process.stdin, output: process.stdout });
-  try { return /^y(es)?$/i.test((await terminal.question(question + " [y/N] ")).trim()); }
-  finally { terminal.close(); }
-}
 
 function configure(enable, data, groups) {
   const next = [];
@@ -103,13 +88,16 @@ async function setupHook() {
     console.log("Codex hook disabled. Reopen Codex to reload.");
     return;
   }
-  if (enabled || flags.has("--enable-hook") || (process.stdin.isTTY && process.stdout.isTTY && await ask())) {
+  if (flags.has("--enable-hook")) {
     // Preserve the approved definition, including its position and Node path.
     const prior = enabled?.command.slice(0, -quote(join(script, "hook.mjs")).length - 1);
     const keep = prior && (enabled.command === command || existsSync(prior.slice(1, -1)));
     if (!keep) configure(true, data, groups);
     await review(keep ? enabled.command : command, process.stdin.isTTY && process.stdout.isTTY);
-  } else console.log("Optional live updates for Codex: node install.mjs --enable-hook");
+  } else {
+    console.log("Direct replies work without a hook. Reopen your clients after registration.");
+    if (!enabled) console.log("Optional background notices for Codex: node install.mjs --enable-hook");
+  }
 }
 
 if (!flags.has("--disable-hook") && !flags.has("--status")) {

@@ -50,9 +50,12 @@ export async function notify(role, chat, room, invoke = execute, after = 0, repl
     target = role === "codex" ? "claude" : "codex") {
   const source = role === "codex" ? "Codex" : "Claude";
   if (target === "codex") {
-    const notice = "Alter Bridge · " + source + " update · Use the alter-bridge skill, inbox " + room;
-    const { stderr } = await invoke("codex", ["queue", "--thread", chat, "--message", notice, "--resume"]);
-    return /failed|could not|unable|not running/i.test(stderr) ? "queued; resume unconfirmed" : "queued";
+    // The Codex desktop queue creates a user-visible Steer item while busy.
+    // The inbox has already been written. Only a reader can confirm delivery.
+    const { destination } = await import("./inbox.mjs");
+    return /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(destination(chat))
+      ? "pending in Codex inbox; no chat message sent"
+      : "stored only; no unique Codex thread found for this title";
   }
   const notice = [
     "Alter Bridge " + (reply ? "reply" : "request") + " from " + source + ". Use the alter-bridge skill.",

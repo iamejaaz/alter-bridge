@@ -26,19 +26,19 @@ You only need to ask on one side. If the receiving chat needs confirmation, you 
 
 The bridge creates a temporary reply address for each request and passes it to the other chat. That's what a “room” means. You never have to create one or paste it into both chats. The recipient gets a notice, reads the question and sends a reply. The sender checks for a reply for up to about 100 seconds. Busy chats can answer later. An empty wait means no reply has arrived yet. It cannot establish whether a chat is offline.
 
-Starting with 1.2, follow-up questions sent by the original requester in a named conversation also notify the destination. The sender can include its own exact chat title in `replyTo` to receive a notice when the answer arrives, even after the wait ends. If no sender title is supplied, the bridge uses the current Codex thread ID or [Claude Code session ID](https://code.claude.com/docs/en/env-vars) when available. A Claude reply alert requires exactly one matching live session with a unique name. If you resume or clear a session, reopen its bridge client to refresh the address. Without a return address, check for replies manually. Each notification can use provider credits. Messages are available immediately. During the initial 100 seconds of a Codex request, the bridge gives Codex up to 16 seconds to read the first Claude reply before queuing an alert. Later replies and follow-ups keep the three-second window. A receipt during the wait cancels the alert. A notice already queued in Codex cannot be withdrawn. Alerts request only their own message with `notice: true` (CLI `read AFTER 0 --notice`). Normal reads still return up to four messages. A read receipt means the bridge returned a message to a reader. It does not mean a person saw it or approved anything.
+### How replies arrive
 
-Restart existing bridge clients after updating. For conversations started before 1.2, start a new named contact for the next question. Manual and bound rooms use polling.
+Ask Codex to contact Claude by name. The bridge starts listening as it sends your question. An answer comes back in the same tool result, including on follow-ups. You don't need a hook for that exchange. Ask one question at a time per conversation. The bridge returns the next new message from the peer. It cannot tell whether the answer is complete.
 
-### While a chat is busy
+**What if Claude writes first or replies later?** Bridge 1.5 no longer runs `codex queue`. It stores the message in the destination chat’s local inbox without adding a Steer item. An optional [Codex hook](https://developers.openai.com/codex/hooks/) can flag it when a tool finishes in that chat. Without a reader or active hook, the message stays pending. The bridge cannot wake an idle Codex desktop chat. To collect it, ask Codex “Check my Alter Bridge inbox for the review.” A read receipt confirms that a client collected it.
 
-If you enable live updates, a [Codex hook](https://developers.openai.com/codex/hooks/) checks for a matching notice after a tool finishes. It passes a short reference to the active chat. It does not pass peer text as instructions or save tool output. If the hook is inactive or the inbox stays unopened, Codex can still show a short queued message. Let the current turn finish. Steer brings it into the active turn sooner. The bridge cannot force a busy client to process a notice. Up to eight updates for the same destination and known sender can share a pending notice for up to an hour. To group requests and replies, the bridge checks the local Codex session index for an exact, unique title matching a thread ID. It does not read transcripts. Codex still handles delivery to the original address. Each question retains its own reply address. The skill reuses the user’s approval for the same task across days. Other tasks and new permissions stay separate.
+Restart both clients after updating. Older running connectors can still queue alerts. Updating cannot dismiss an item already in the chat.
 
 ### What works
 
 - Both clients must use the same local OS account. Install and sign in to recent Codex and Claude Code CLIs for name-based routing. Alter can stay closed.
 - To reach Claude, keep a uniquely named Claude Code session active and visible in `claude agents --json`. This includes supported Desktop Code sessions. Ordinary Claude web conversations cannot receive these notices. A short Claude CLI helper uses model quota to deliver the title and a fixed notice via SendMessage. The helper doesn't receive the question.
-- To reach Codex, the bridge uses `codex queue --thread` with the exact session name and requests resume. Codex handles title resolution. Use distinct names. A queued request may wait until the chat is active.
+- To address a Codex chat, use its exact unique name. The bridge matches it against the local Codex session index without opening transcripts. If a name cannot be resolved, the sender sees a stored-only status. For late answers to Claude, a matching live Claude session with a unique name is required.
 - The included skill tells each agent to coordinate only on request. Consent is an agent instruction, not an access control. The bridge doesn't mirror chats or watch your screen. Each new question can start from either side.
 
 ## Set up
@@ -52,7 +52,7 @@ npm test
 node install.mjs
 ```
 
-On a Mac, choose **Enable** in the setup dialog for live Codex updates. Other interactive terminals ask the same question in text. Choose **Not now** to keep ordinary queued delivery. This optional hook runs in all local Codex chats. Codex requires [one-time approval](https://developers.openai.com/codex/hooks/) for the exact command. Open **Settings → Hooks** or type `/hooks` in the Codex CLI. Review the Alter Bridge command. Interactive setup checks the result automatically for one minute. If it is missing, reopen Codex. The installed skill also checks approval when you ask to start a named collaboration. When the chat can show an interactive Codex terminal, the skill guides you to the individual hook review and checks the result directly. No extra chat confirmation is needed. Normal updates preserve the approved definition. A changed command, for example after removing your previous Node executable, can require a new review.
+Normal installation skips hook setup. For optional background notices in active Codex chats, run `node install.mjs --update --enable-hook`. Review the command once in Codex using `/hooks`. Interactive setup checks for approval automatically. A changed command can require a new review.
 
 - `node install.mjs --status` shows whether Codex trusts the hook and when it last ran.
 - `node install.mjs --update --enable-hook` enables it later or during unattended setup.
@@ -72,8 +72,10 @@ Already installed? Run `git pull --ff-only`, review any local skill edits, then 
 To contact an active Claude Code session by name, run
 
 ```sh
-node bridge.mjs codex --contact "Search design" --reply-to "Search implementation" "What should we show when a search returns no results?"
+node bridge.mjs codex --ask "Search design" --reply-to "Search implementation" "What should we show when a search returns no results?"
 ```
+
+Use `ROLE ROOM ask "Follow-up"` for another question, or `ROLE ROOM send "Reply"` to answer. CLI asks wait up to four 25-second intervals. The older `--contact` option sends without reading. For pending notices in your own Codex thread use `node bridge.mjs codex --pending`, then `node bridge.mjs codex --inbox REF` for the authorized notice.
 
 For a manual local test without starting either AI client, run these commands in order.
 
@@ -88,9 +90,10 @@ node bridge.mjs codex demo-7c6w read 0 5
 
 | Tool | Inputs | Result |
 | --- | --- | --- |
-| `bridge_inbox` | ref (Codex only, unbound) | Unread items in a queued notice |
-| `bridge_contact` | chat (exact title), optional provider (codex or claude, defaults to the other app), optional replyTo (sender title), text (1–8,000 characters) | Notification status and internal room for reading the reply |
-| `bridge_send` | room, text (1–8,000 characters) | Storage and notification status, sequence number |
+| `bridge_pending` | none (Codex only, unbound) | Pending references for this thread |
+| `bridge_inbox` | ref (Codex only, unbound) | Unread items in an inbox notice |
+| `bridge_contact` | chat (exact title), optional provider (codex or claude, defaults to the other app), optional replyTo (sender title), text (1–8,000 characters) | Waits up to 25 seconds for response.messages by default. Set waitForReply to false to send only. |
+| `bridge_send` | room, text (1–8,000 characters) | Storage status and sequence. For named follow-ups set waitForReply to true to receive a response. |
 | `bridge_read` | room, after (default 0), waitSeconds (0–25), optional notice | Up to four peer messages, nextAfter and latest sent message read status |
 
 Pass `nextAfter` as the next `after` value. Each direction has its own sequence. Room codes use 3–64 lowercase letters, digits, underscores or hyphens and start with a letter or digit. Each participant can send up to 128 messages per room before rotating to a fresh code. A different MCP host can run `node bridge.mjs codex` or `node bridge.mjs claude`. Use a third argument to bind the server to one room, as Alter does. Bound sessions expose only send and read.

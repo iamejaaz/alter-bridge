@@ -124,20 +124,12 @@ test("Claude notification requires a matching tool call and receipt", async () =
   assert.equal(await send(false, true), "notification unconfirmed");
 });
 
-test("Codex queues once by literal title even if resume fails", async () => {
+test("Codex notices never invoke the queue or send a user message", async () => {
   let calls = 0;
-  const title = "Plan & review 'design'";
-  const status = await notify("claude", title, "test", async (name, args) => {
-    calls++;
-    assert.equal(name, "codex");
-    assert.deepEqual(args.slice(0, 4), ["queue", "--thread", title, "--message"]);
-    assert.match(args[4], /inbox test/);
-    assert.ok(args[4].length < 100);
-    assert.equal(args[5], "--resume");
-    return { stderr: "warning: failed to resume" };
-  });
-  assert.equal(calls, 1);
-  assert.equal(status, "queued; resume unconfirmed");
+  const invoke = async () => { calls++; };
+  assert.match(await notify("claude", "00000000-0000-4000-8000-000000000001", "test", invoke), /pending/);
+  assert.match(await notify("claude", "Unknown title", "test", invoke), /no unique/);
+  assert.equal(calls, 0);
 });
 
 test("named contacts create separate reply paths without passing question text to the notifier", t => {
@@ -397,4 +389,35 @@ test("Claude late alerts resolve the original session and reject ambiguous or mi
   assert.throws(() => selectClaude([{ name: "Plan" }], { sessionId }), /unique/);
   assert.throws(() => selectClaude([peer, { name: "plan" }], { sessionId }), /More than one/);
   assert.throws(() => selectClaude([peer, peer], { sessionId }), /unique/);
+});
+
+test("a silent Codex inbox is visible only to its own thread until read", async t => {
+  const { env, dir, cli } = setup(t);
+  const id = "00000000-0000-4000-8000-000000000001";
+  const request = cli("claude", "--contact", id, "Private question");
+  assert.match(request.status, /pending/);
+  const pending = thread => JSON.parse(execFileSync(process.execPath, [entry, "codex", "--pending"],
+    { env: { ...env, CODEX_THREAD_ID: thread } })).notices;
+  assert.deepEqual(pending(id.slice(0,-1)+"2"), []);
+  const list = pending(id);
+  assert.equal(list.length, 1);
+  assert.doesNotMatch(JSON.stringify(list), /Private question/);
+  assert.equal(cli("codex", "--inbox", list[0].ref).messages[0].text, "Private question");
+  assert.deepEqual(pending(id), []);
+});
+
+test("direct follow-up collects a delayed reply during notification and skips older updates", async t => {
+  const { dir, env, cli } = setup(t);
+  const path = join(dir, "bridge.mjs");
+  copyFileSync(entry, path);
+  writeFileSync(join(dir, "notify.mjs"), 'export async function notify() { await new Promise(r=>setTimeout(r, 500)); return "notified"; }');
+  const room = "direct-chat";
+  cli("claude", room, "send", "older");
+  writeFileSync(join(dir, ".alter-bridge", room + ".route.json"), JSON.stringify({ origin:"codex", chat:"Review", at:Date.now() }));
+  const ask = promisify(execFile)(process.execPath, [path, "codex", room, "ask", "Question"], { env });
+  assert.equal(cli("claude", room, "read", "0", "3").messages[0].text, "Question");
+  cli("claude", room, "send", "Answer");
+  const result = JSON.parse((await ask).stdout);
+  assert.deepEqual(result.response.messages.map(m => m.text), ["Answer"]);
+  assert.deepEqual(cli("codex", room, "read").messages.map(m=>m.text), ["older"]);
 });
