@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { promisify } from "node:util";
+import { setTimeout as sleep } from "node:timers/promises";
 import { createInterface } from "node:readline";
-import { copyFileSync, writeFileSync, mkdtempSync, rmSync, utimesSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync, mkdtempSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -183,6 +185,8 @@ for (const origin of ["codex", "claude"]) {
     const pending = run(origin, room, "read");
     assert.equal(pending.lastSent.readConfirmed, true);
     assert.match(pending.status, /availability unknown/);
+    const route = join(dir, ".alter-bridge", room + ".route.json");
+    writeFileSync(route, JSON.stringify({ ...JSON.parse(readFileSync(route, "utf8")), at: Date.now() - 120000 }));
     assert.deepEqual(run(peer, room, "send", "Reply").status, [peer, "Design", room, 0, true]);
     assert.deepEqual(run(origin, room, "send", "More").status, [origin, "Review", room, 1, false]);
     assert.equal(run(peer, room, "read", "1").messages[0].text, "More");
@@ -274,4 +278,37 @@ test("a failed wake-up does not strand the next request", async t => {
   const { enqueue } = await import("./inbox.mjs");
   await assert.rejects(enqueue(dir, "Plan", "Reviewer", {}, async () => { throw Error("failed"); }));
   assert.equal(await enqueue(dir, "Plan", "Reviewer", {}, async () => "queued"), "queued");
+});
+
+test("Codex checks the first reply between polls without a stale queued notice", async t => {
+  const { dir, cli, env } = setup(t);
+  const path = join(dir, "bridge.mjs");
+  copyFileSync(entry, path);
+  copyFileSync(new URL("./inbox.mjs", import.meta.url), join(dir, "inbox.mjs"));
+  writeFileSync(join(dir, "notify.mjs"), 'export async function notify() { return "queued"; }');
+  const ask = execFileSync(process.execPath, [path, "codex", "--contact", "Review", "--reply-to", "Design", "First"], { env });
+  const { room } = JSON.parse(ask);
+  const route = join(dir, ".alter-bridge", room + ".route.json");
+  writeFileSync(route, JSON.stringify({ ...JSON.parse(readFileSync(route, "utf8")), at: Date.now() - 35000 }));
+  const sending = promisify(execFile)(process.execPath, [path, "claude", room, "send", "Review ready"], { env });
+  await sleep(14000);
+  assert.equal(cli("codex", room, "read").messages[0].text, "Review ready");
+  const result = JSON.parse((await sending).stdout);
+  assert.equal(result.status, "already read");
+  assert.equal(result.notified, false);
+  const followUp = execFileSync(process.execPath, [path, "claude", room, "send", "Another note"], { env, timeout: 9000 });
+  assert.equal(JSON.parse(followUp).status, "queued");
+});
+
+test("a surviving read receipt cannot mark a new message as read", t => {
+  const { dir, cli } = setup(t);
+  const room = "receipt-case";
+  cli("claude", room, "send", "Old");
+  cli("codex", room, "read");
+  utimesSync(join(dir, ".alter-bridge", room + ".claude.1.json"), 1, 1);
+  assert.deepEqual(cli("codex", room, "read").messages, []);
+  assert.equal(cli("claude", room, "send", "New").seq, 2);
+  assert.deepEqual(cli("claude", room, "read").lastSent, { seq: 2, readConfirmed: false });
+  assert.equal(cli("codex", room, "read", "1").messages[0].text, "New");
+  assert.equal(cli("claude", room, "read").lastSent.readConfirmed, true);
 });
