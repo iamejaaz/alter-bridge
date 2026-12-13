@@ -128,9 +128,8 @@ test("Codex queues once by literal title even if resume fails", async () => {
     calls++;
     assert.equal(name, "codex");
     assert.deepEqual(args.slice(0, 4), ["queue", "--thread", title, "--message"]);
-    assert.match(args[4], /room test/);
-    assert.match(args[4], /codex test read 0 0 --notice/);
-    assert.match(args[4], /codex test send/);
+    assert.match(args[4], /inbox test/);
+    assert.ok(args[4].length < 100);
     assert.equal(args[5], "--resume");
     return { stderr: "warning: failed to resume" };
   });
@@ -165,8 +164,14 @@ for (const origin of ["codex", "claude"]) {
     const peer = origin === "codex" ? "claude" : "codex";
     const path = join(dir, "bridge.mjs");
     copyFileSync(entry, path);
+    copyFileSync(new URL("./inbox.mjs", import.meta.url), join(dir, "inbox.mjs"));
     writeFileSync(join(dir, "notify.mjs"), `
+      import { openInbox } from "./inbox.mjs";
       export async function notify(role, title, room, invoke, after, reply) {
+        if (role === "claude") {
+          const [item] = await openInbox(process.env.HOME + "/.alter-bridge", room);
+          ({ room, after, reply } = item);
+        }
         if (after === 2) throw Error("Delivery uncertain");
         return [role, title, room, after, reply];
       }`);
@@ -191,15 +196,6 @@ for (const origin of ["codex", "claude"]) {
   });
 }
 
-test("reply notices carry the correct cursor and stop the exchange", async () => {
-  await notify("claude", "Design", "test", async (_, args) => {
-    assert.match(args[4], /after 3/);
-    assert.match(args[4], /read 3 0/);
-    assert.match(args[4], /Do not send a response/);
-    return { stderr: "" };
-  }, 3, true);
-});
-
 test("a waiting reader suppresses the reply alert without swallowing later replies", async t => {
   const { dir, client, cli, env } = setup(t);
   const path = join(dir, "bridge.mjs");
@@ -219,4 +215,32 @@ test("a waiting reader suppresses the reply alert without swallowing later repli
   assert.deepEqual(cli("claude", room, "read", "0", "0", "--notice").messages.map(m => m.text), ["First"]);
   assert.equal((await reader.read({ room, notice: true, after: 1 })).messages[0].text, "Second");
   assert.equal((await reader.read({ room })).messages.length, 2);
+});
+
+test("busy Codex chats receive one compact notice per sender and destination", async t => {
+  const { dir, cli, client } = setup(t);
+  const { enqueue } = await import("./inbox.mjs");
+  const root = join(dir, ".alter-bridge");
+  const refs = [];
+  const add = (room, source, chat, reply = false) => {
+    cli("claude", room, "send", room);
+    return enqueue(root, chat, source, { room, after: 0, reply }, async ref => {
+      refs.push(ref);
+      return "queued";
+    });
+  };
+  await add("one", "A", "B");
+  await add("two", "A", "B", true);
+  await add("three", "C", "B");
+  await add("four", "A", "D");
+  assert.equal(refs.length, 3);
+  const codex = client("codex");
+  await assert.rejects(client("codex", "one").call("bridge_inbox", { ref: refs[0] }));
+  await assert.rejects(codex.call("bridge_inbox", { ref: "../bad" }));
+  const batch = await codex.call("bridge_inbox", { ref: refs[0] });
+  assert.deepEqual(batch.messages.map(m => [m.text, m.kind]), [["one", "request"], ["two", "reply"]]);
+  assert.deepEqual(cli("codex", "--inbox", refs[0]).messages, []);
+  await add("five", "A", "B");
+  assert.equal(refs.length, 4);
+  assert.equal(cli("codex", "--inbox", refs[3]).messages[0].text, "five");
 });

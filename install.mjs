@@ -5,6 +5,7 @@ import { join } from "node:path";
 const home = homedir();
 const script = join(home, ".local", "share", "alter-bridge");
 const targets = [
+  [script, "inbox.mjs"],
   [script, "bridge.mjs"],
   [script, "notify.mjs"],
   [join(home, ".codex", "skills", "alter-bridge"), "SKILL.md"],

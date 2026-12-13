@@ -24,6 +24,10 @@ Starting with 1.2, follow-up questions sent by the original requester in a named
 
 Restart existing bridge clients after updating. For conversations started before 1.2, start a new named contact for the next question. Manual and bound rooms use polling.
 
+### While a chat is busy
+
+Codex shows a short inbox notice as a queued message. Let the current turn finish. Steer brings it into the active turn sooner. The bridge cannot force a busy client to process a notice. Up to eight updates for the same destination and known sender can share a pending notice for five minutes. Each question retains its own reply address. The skill reuses the user’s approval for the same task across days. Other tasks and new permissions stay separate.
+
 ### What works
 
 - Both clients must use the same local OS account. Install and sign in to recent Codex and Claude Code CLIs for name-based routing. Alter can stay closed.
@@ -71,6 +75,7 @@ node bridge.mjs codex demo-7c6w read 0 5
 
 | Tool | Inputs | Result |
 | --- | --- | --- |
+| `bridge_inbox` | ref (Codex only, unbound) | Unread items in a queued notice |
 | `bridge_contact` | chat (exact title), optional replyTo (sender title), text (1–8,000 characters) | Notification status and internal room for reading the reply |
 | `bridge_send` | room, text (1–8,000 characters) | Storage and notification status, sequence number |
 | `bridge_read` | room, after (default 0), waitSeconds (0–25), optional notice | Up to four peer messages, nextAfter and latest sent message read status |
