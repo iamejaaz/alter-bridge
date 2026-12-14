@@ -82,7 +82,13 @@ export async function enqueue(root, chat, source, item, deliver) {
     });
     if (!batch) await sleep(100);
   }
-  if (batch.queued) return "grouped with pending notice";
+  if (batch.queued) {
+    const target = JSON.parse(key)[0];
+    const idle = !batch.signalled && process.platform === "darwin" && uuid.test(target) &&
+      (await import("./notify.mjs" + new URL(import.meta.url).search)).codexIdle(target);
+    const status = idle ? await deliver(batch.id) : "";
+    return status && !/^(pending|stored)/.test(status) ? status : "grouped with pending notice";
+  }
   let queued = false;
   try {
     const target = JSON.parse(key)[0];
