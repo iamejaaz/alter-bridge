@@ -42,6 +42,11 @@ async function execute(name, args) {
     return await task;
   } catch (error) {
     if (error.code === "ENOENT") throw new Error("Install the " + name + " CLI and check its path.");
+    const failure = String(error.stdout ?? "").split("\n").map(line => {
+      try { return JSON.parse(line); } catch { return null; }
+    }).find(event => event?.type === "result" && event.is_error && typeof event.result === "string");
+    if (failure) throw new Error(name + " could not send the notification: " + failure.result.trim().slice(0, 200) +
+      ". The message is stored and can still be read. Do not resend automatically.");
     throw new Error(name + " could not confirm notification. Check the exact chat title, CLI version and sign-in. Do not resend automatically.");
   }
 }

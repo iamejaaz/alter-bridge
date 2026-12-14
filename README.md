@@ -142,7 +142,9 @@ Messages, temporary chat addresses and read markers are plaintext under `~/.alte
 
 The `sentReceipts` list on each read shows which of your messages the peer collected. `lastSent` describes only the newest one. A read receipt does not mean the peer has replied.
 
-Each successful read removes the local message body immediately. Keep the result if you need it again. Empty receipts, inbox references and routing details remain until cleanup. Updating removes old message files that already have receipts on the next bridge startup. This does not erase either app’s chat history.
+A read marks each message as read but keeps its body until a later read moves past it, so a read that was cut off can be repeated with `again` (`--again` in the CLI). Bodies of unconfirmed messages are removed after 24 hours. Empty receipts, inbox references and routing details remain until cleanup. This does not erase either app’s chat history.
+
+When a wake-up into a Claude chat fails because the Claude CLI account is out of usage, the send status says so and gives the reset time. The message is still stored and can be read.
 
 Reads exclude messages older than 24 hours. The next bridge startup removes expired files. To update, review changes after pulling and run `node install.mjs --update`. To uninstall, remove the server from the clients you configured, then remove the installed files above and any stored messages you no longer need.
 

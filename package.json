@@ -1,6 +1,6 @@
 {
   "name": "alter-bridge",
-  "version": "1.8.2",
+  "version": "1.8.3",
   "description": "Local, two-way text messaging between Codex and Claude over MCP or the command line",
   "type": "module",
   "license": "MIT",

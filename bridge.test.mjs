@@ -298,11 +298,12 @@ test("a surviving read receipt cannot mark a new message as read", t => {
   const room = "receipt-case";
   cli("claude", room, "send", "Old");
   cli("codex", room, "read");
-  assert.equal(existsSync(join(dir, ".alter-bridge", room + ".claude.1.json")), false);
+  assert.equal(existsSync(join(dir, ".alter-bridge", room + ".claude.1.json")), true);
   assert.deepEqual(cli("codex", room, "read").messages, []);
   assert.equal(cli("claude", room, "send", "New").seq, 2);
   assert.deepEqual(cli("claude", room, "read").lastSent, { seq: 2, readConfirmed: false });
   assert.equal(cli("codex", room, "read", "1").messages[0].text, "New");
+  assert.equal(existsSync(join(dir, ".alter-bridge", room + ".claude.1.json")), false);
   assert.equal(cli("claude", room, "read").lastSent.readConfirmed, true);
 });
 
@@ -356,20 +357,21 @@ for (const provider of ["codex", "claude"]) {
   });
 }
 
-test("a concurrent notice and poll consume the body once and clean up legacy reads", async t => {
+test("a concurrent notice and poll deliver once and keep the body until a later read passes it", async t => {
   const { dir, cli, client } = setup(t);
   const room = "consume";
   const prefix = join(dir, ".alter-bridge", room + ".codex.1");
   cli("codex", room, "send", "Only once");
-  assert.ok(existsSync(prefix + ".json"));
   const reads = await Promise.all([false, true].map(notice => client("claude").read({ room, notice })));
   assert.deepEqual(reads.flatMap(result => result.messages.map(message => message.text)), ["Only once"]);
-  assert.equal(existsSync(prefix + ".json"), false);
   assert.equal(readFileSync(prefix + ".read").length, 0);
-  writeFileSync(prefix + ".json", JSON.stringify({ at: Date.now(), text: "Previously read" }));
+  assert.deepEqual(cli("claude", room, "read").messages, []);
+  assert.deepEqual(cli("claude", room, "read", "0", "0", "--again").messages.map(m => m.text), ["Only once"]);
+  assert.deepEqual(cli("claude", room, "read", "0", "0", "--notice", "--again").messages.map(m => m.text), ["Only once"]);
   assert.equal(cli("codex", room, "send", "Next").seq, 2);
+  assert.equal(cli("claude", room, "read", "1").messages[0].text, "Next");
   assert.equal(existsSync(prefix + ".json"), false);
-  assert.equal(cli("claude", room, "read").messages[0].text, "Next");
+  assert.deepEqual(cli("claude", room, "read", "0", "0", "--again").messages.map(m => m.text), ["Next"]);
 });
 
 test("Claude late alerts resolve the original session and reject ambiguous or missing chats", t => {
