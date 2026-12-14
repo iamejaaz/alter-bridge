@@ -131,7 +131,7 @@ export async function signalInbox(root, thread) {
       if (file !== batch.id + ".inbox.json" || typeof batch.id !== "string" ||
           batch.closed || consumed(root, batch) || batch.signalled || Date.now() - batch.at > day ||
           JSON.parse(batch.key)[0] !== thread.toLowerCase()) continue;
-      save(root, { ...batch, signalled: true });
+      save(root, { ...batch, signalled: true, signalledAt: Date.now() });
       return batch.id;
     }
   });
@@ -159,12 +159,12 @@ export async function claimDirect(root, id, threadId, release = false) {
     const b = JSON.parse(readFileSync(join(root, id + ".inbox.json"), "utf8"));
     if (b.id !== id || JSON.parse(b.key)[0] !== threadId || b.closed || consumed(root, b) ||
         Date.now() - b.at > day || (release ? !b.direct : b.signalled)) return false;
-    save(root, { ...b, direct: !release, signalled: !release });
+    save(root, { ...b, direct: !release, signalled: !release, signalledAt: Date.now() });
     return true;
   });
 }
 
-export async function listenInbox(root, thread, timeout) {
+export async function listenInbox(root, thread, timeout, catchUp = false) {
   if (typeof thread !== "string" || !uuid.test(thread)) throw Error("Current Codex thread unavailable");
   if (!Number.isInteger(timeout) || timeout < 1 || timeout > 900000) throw Error("Invalid listener timeout");
   const target = thread.toLowerCase();
@@ -175,36 +175,50 @@ export async function listenInbox(root, thread, timeout) {
       try {
         b = JSON.parse(readFileSync(join(root, file), "utf8"));
         if (file !== b.id + ".inbox.json" || JSON.parse(b.key)[0] !== target ||
-            b.closed || b.signalled || Date.now() - b.at > day || consumed(root, b)) continue;
+            b.closed || Date.now() - b.at > day || consumed(root, b)) continue;
       } catch { continue; }
+      if (catchUp) {
+        if (b.signalled && Date.now() - (b.signalledAt ?? b.at) < 30000) continue;
+        save(root, { ...b, signalled: true, signalledAt: Date.now() });
+        return { ref: b.id };
+      }
+      if (b.signalled) continue;
       if (initial) baseline.set(b.id, b.items.length);
       else if (b.items.length > (baseline.get(b.id) ?? 0)) {
         const previous = baseline.get(b.id) ?? 0;
         const id = previous ? randomBytes(8).toString("hex") : b.id;
-        save(root, { ...b, id, items: b.items.slice(previous), signalled: true });
+        save(root, { ...b, id, items: b.items.slice(previous), signalled: true, signalledAt: Date.now() });
         if (previous) save(root, { ...b, items: b.items.slice(0, previous) });
         return { ref: id };
       }
     }
   }
   return new Promise((resolve, reject) => {
-    let done = false, timer;
-    const watcher = watch(root, (_, file) => {
-      if (file && !name.test(file)) return;
+    let done = false, timer, recovery;
+    function check() {
       locked(root, () => !done && scan(false)).then(found => {
         if (found) finish(null, found);
       }, finish);
+    }
+    const watcher = watch(root, (_, file) => {
+      if (!file || name.test(file)) check();
     });
     function finish(error, value) {
       if (done) return;
       done = true;
       watcher.close();
       clearTimeout(timer);
+      clearInterval(recovery);
       if (error) reject(error);
       else resolve(value);
     }
     watcher.on("error", finish);
     timer = setTimeout(() => finish(null), timeout);
+    if (catchUp) {
+      recovery = setInterval(check, 15000);
+      check();
+      return;
+    }
     try { scan(true); } catch (err) { finish(err); }
   });
 }

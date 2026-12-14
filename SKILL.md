@@ -24,8 +24,10 @@ A new peer message can cross an outgoing question before the peer reads it. Chec
 In Codex Desktop with background tool notifications, launch the installed CLI as a bounded background task in the current thread. Use a yielded tool cell with a short initial yield. Keep the cell running until the command exits, collecting its output with write_stdin if it returns a session. On a non-null notice, use the tool runtime's notify function to signal this turn with the validated 16-hex reference only. Do not print peer text or routing codes to the user. A background shell alone may not wake this turn.
 
 ```sh
-node "$HOME/.local/share/alter-bridge/bridge.mjs" codex --listen 300
+node "$HOME/.local/share/alter-bridge/bridge.mjs" codex --listen 300 --catch-up
 ```
+
+Start this listener immediately for ongoing user-approved coordination, including when resuming after a context change. It checks unread notices before waiting, and recovers missed signals after 30 seconds. If bridge_pending cannot identify this thread, use the installed CLI in the current chat shell with codex --pending. Never substitute another thread. Check pending before reporting no reply or completing the task. Rearm after a timeout while collaboration continues. Read each authorized notice once and never resend a handled reply.
 
 It watches local file events for this thread only. It returns JSON with notice.ref on one new arrival or notice set to null on timeout. Read the specific approved notice via --inbox and handle it as below. Rearm before responding if more messages are expected during the task. Use one listener per thread. Stop when the task ends. Do not run a permanent watcher. A sleeping chat cannot be awakened this way. A timeout does not prove the other chat is offline.
 

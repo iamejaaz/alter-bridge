@@ -171,12 +171,26 @@ async function alertPeer(code, seq, peer) {
   }
 }
 
-async function call(name, args) {
+function threadForCall(meta) {
+  const turn = meta?.["x-codex-turn-metadata"];
+  let info = turn;
+  if (typeof turn === "string") {
+    try { info = JSON.parse(turn); } catch { throw Error("Invalid Codex turn metadata"); }
+  }
+  const ids = [meta?.threadId, info?.thread_id].filter(id => id !== undefined);
+  if (!ids.length) return process.env.CODEX_THREAD_ID;
+  if (ids.some(id => typeof id !== "string" || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) ||
+      new Set(ids.map(id => id.toLowerCase())).size !== 1) throw Error("Invalid or conflicting Codex thread");
+  return ids[0].toLowerCase();
+}
+
+async function call(name, args, thread = process.env.CODEX_THREAD_ID) {
   if (args.waitForReply !== undefined && typeof args.waitForReply !== "boolean") throw Error("Invalid reply wait");
   if (name === "bridge_pending") {
     if (fixedRoom || role !== "codex") throw Error("Inbox unavailable");
     const { pendingInboxes } = await import("./inbox.mjs");
-    return { notices: await pendingInboxes(root, process.env.CODEX_THREAD_ID) };
+    if (!thread) throw Error('Current Codex thread unavailable. Run node "$HOME/.local/share/alter-bridge/bridge.mjs" codex --pending in the current chat shell. Never guess a thread.');
+    return { notices: await pendingInboxes(root, thread) };
   }
   if (name === "bridge_inbox") {
     if (fixedRoom || role !== "codex") throw Error("Inbox unavailable");
@@ -197,7 +211,7 @@ async function call(name, args) {
     const room = same ? "peer-" + randomUUID() : randomUUID();
     const chat = title(args.chat);
     const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
-    const ownThread = role === "codex" && uuid.test(process.env.CODEX_THREAD_ID) ? process.env.CODEX_THREAD_ID : undefined;
+    const ownThread = role === "codex" && uuid.test(thread) ? thread : undefined;
     const replyTo = args.replyTo === undefined ? ownThread : title(args.replyTo);
     const claudeSession = role === "claude" && !replyTo && uuid.test(process.env.CLAUDE_CODE_SESSION_ID)
       ? process.env.CLAUDE_CODE_SESSION_ID : undefined;
@@ -210,7 +224,7 @@ async function call(name, args) {
       if (role === "codex") {
         const { destination } = await import("./inbox.mjs");
         const target = destination(chat);
-        if (target === process.env.CODEX_THREAD_ID || (replyTo && target === destination(replyTo)))
+        if (target === thread || (replyTo && target === destination(replyTo)))
           throw Error("Choose a different chat as the destination");
       }
       const peerRoom = "peer-" + randomUUID();
@@ -286,7 +300,8 @@ async function respond({ id, method, params }) {
   if (method === "tools/list") return reply({ result: { tools } });
   if (method !== "tools/call") return reply({ error: { code: -32601, message: "Method not found" } });
   try {
-    const value = await call(params.name, params.arguments ?? {});
+    const scoped = role === "codex" && ["bridge_pending", "bridge_contact"].includes(params.name);
+    const value = await call(params.name, params.arguments ?? {}, scoped ? threadForCall(params._meta) : undefined);
     reply({ result: { content: [{ type: "text", text: JSON.stringify(value) }] } });
   } catch (e) {
     reply({ result: { isError: true, content: [{ type: "text", text: e.message }] } });
@@ -309,7 +324,8 @@ if (roomArg === "--requests") {
 } else if (roomArg === "--listen") {
   if (role !== "codex") throw Error("Listener requires a Codex thread");
   const { listenInbox } = await import("./inbox.mjs");
-  const notice = await listenInbox(root, process.env.CODEX_THREAD_ID, Number(action ?? 300) * 1000);
+  if (args.length && (args.length !== 1 || args[0] !== "--catch-up")) throw Error("Expected --listen SECONDS [--catch-up]");
+  const notice = await listenInbox(root, process.env.CODEX_THREAD_ID, Number(action ?? 300) * 1000, args[0] === "--catch-up");
   console.log(JSON.stringify({ notice: notice ?? null }));
 } else if (roomArg === "--pending") {
   console.log(JSON.stringify(await call("bridge_pending", {})));

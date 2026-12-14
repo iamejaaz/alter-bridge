@@ -87,3 +87,32 @@ test("Desktop listener notices grouped updates and expires without changing hook
   await assert.rejects(listenInbox(root, "", 100));
   await assert.rejects(listenInbox(root, id, Infinity));
 });
+
+test("catch-up recovers missed signals for this thread only and stops after reading", async t => {
+  const { listenInbox, signalInbox } = await import("./inbox.mjs");
+  const root = mkdtempSync(join(tmpdir(), "bridge-recover-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const id = "00000000-0000-4000-8000-000000000001";
+  await enqueue(root, id, "sender", { room: "private" }, async () => "stored");
+  assert.equal(await listenInbox(root, id.slice(0,-1)+"2", 50, true), undefined);
+  const ref = await signalInbox(root, id);
+  assert.equal(await listenInbox(root, id, 50, true), undefined);
+  const now = Date.now;
+  t.mock.method(Date, "now", () => now() + 31000);
+  assert.deepEqual(await listenInbox(root, id, 1000, true), { ref });
+  assert.equal(await listenInbox(root, id, 50, true), undefined);
+  await openInbox(root, ref);
+  t.mock.method(Date, "now", () => now() + 65000);
+  assert.equal(await listenInbox(root, id, 50, true), undefined);
+});
+
+test("catch-up picks up a message sent before the listener started", async t => {
+  const { listenInbox } = await import("./inbox.mjs");
+  const root = mkdtempSync(join(tmpdir(), "bridge-catchup-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const id = "00000000-0000-4000-8000-000000000001";
+  await enqueue(root, id, "sender", { room: "private" }, async () => "stored");
+  const notice = await listenInbox(root, id, 1000, true);
+  assert.match(notice.ref, /^[a-f0-9]{16}$/);
+  assert.deepEqual(await openInbox(root, notice.ref), [{ room: "private" }]);
+});

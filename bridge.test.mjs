@@ -453,3 +453,26 @@ test("idle check selects only fresh named Claude requests without reading groupe
   assert.deepEqual(check(id), []);
   assert.equal(cli("codex", old.room, "read", "0", "0", "--notice").messages.length, 1);
 });
+
+test("a shared Codex connector keeps each tool call in its own thread", async t => {
+  const { client, dir } = setup(t);
+  const { rpc } = client("codex");
+  const { enqueue } = await import("./inbox.mjs");
+  const root = join(dir, ".alter-bridge");
+  const a = "00000000-0000-4000-8000-000000000001";
+  const b = a.slice(0, -1) + "2";
+  const pending = _meta => rpc("tools/call", { name: "bridge_pending", arguments: { threadId: a }, _meta });
+  const missing = await pending({ sessionId: a });
+  assert.match(missing.result.content[0].text, /--pending/);
+  await enqueue(root, a, "sender", {}, async () => "stored");
+  const [one, two, conflict, invalid, absent] = await Promise.all([
+    pending({ threadId: a }),
+    pending({ "x-codex-turn-metadata": JSON.stringify({ thread_id: b, session_id: a }) }),
+    pending({ threadId: a, "x-codex-turn-metadata": { thread_id: b } }),
+    pending({ threadId: "invalid" }),
+    pending({})
+  ]);
+  assert.equal(JSON.parse(one.result.content[0].text).notices.length, 1);
+  assert.equal(JSON.parse(two.result.content[0].text).notices.length, 0);
+  for (const result of [conflict, invalid, absent]) assert.equal(result.result.isError, true);
+});
