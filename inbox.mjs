@@ -164,7 +164,20 @@ export async function claimDirect(root, id, threadId, release = false) {
   });
 }
 
-export async function listenInbox(root, thread, timeout, catchUp = false) {
+export async function watchInbox(root, thread, timeout, emit) {
+  const until = Date.now() + timeout;
+  const seen = new Set();
+  let remaining = timeout;
+  do {
+    const notice = await listenInbox(root, thread, remaining, true, seen);
+    if (!notice) return;
+    seen.add(notice.ref);
+    emit(notice);
+    remaining = until - Date.now();
+  } while (remaining > 0);
+}
+
+export async function listenInbox(root, thread, timeout, catchUp = false, seen) {
   if (typeof thread !== "string" || !uuid.test(thread)) throw Error("Current Codex thread unavailable");
   if (!Number.isInteger(timeout) || timeout < 1 || timeout > 900000) throw Error("Invalid listener timeout");
   const target = thread.toLowerCase();
@@ -178,6 +191,7 @@ export async function listenInbox(root, thread, timeout, catchUp = false) {
             b.closed || Date.now() - b.at > day || consumed(root, b)) continue;
       } catch { continue; }
       if (catchUp) {
+        if (seen?.has(b.id)) continue;
         if (b.signalled && Date.now() - (b.signalledAt ?? b.at) < 30000) continue;
         save(root, { ...b, signalled: true, signalledAt: Date.now() });
         return { ref: b.id };

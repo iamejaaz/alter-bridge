@@ -36,7 +36,7 @@ For Codex terminals connected to the local shared server with `codex --remote un
 
 During an active Codex Desktop collaboration, the updated skill can start a temporary listener in the current chat. It signals the running turn when a new notice arrives, even if Desktop uses a separate server. You can keep working without clicking Steer or Send. This requires background tool notifications and access to the installed CLI. It does not require hook trust.
 
-The skill checks for unread messages in this chat before it starts waiting. If the connector cannot identify the chat, the skill uses the local command in that chat. With `--listen 300 --catch-up`, a missed signal becomes eligible again after 30 seconds. This never resends the original message. The listener watches local file changes for one thread. It stops after one new notice or five minutes by default. The skill can start another while the approved task continues. It cannot wake a closed or idle Desktop chat. Without a listener or direct connection, new messages stay in the local inbox. The optional [Codex hook](https://developers.openai.com/codex/hooks/) can signal a pending message after a tool finishes. Without an active hook or reader, ask the destination chat to check Alter Bridge. A notice accepted by the server is different from a read receipt. Uncertain sends are never retried automatically.
+The skill checks for unread messages in this chat before it starts waiting. If the connector cannot identify the chat, the skill uses the local command in that chat. With `--watch 300`, a missed signal becomes eligible again after 30 seconds. This never resends the original message. The listener watches local file changes for one thread. It keeps listening across multiple messages for five minutes by default. Each reference appears once per watch. The skill can start another while the approved task continues. It cannot wake a closed or idle Desktop chat. Without a listener or direct connection, new messages stay in the local inbox. The optional [Codex hook](https://developers.openai.com/codex/hooks/) can signal a pending message after a tool finishes. Without an active hook or reader, ask the destination chat to check Alter Bridge. A notice accepted by the server is different from a read receipt. Uncertain sends are never retried automatically.
 
 ### Following an existing conversation while Codex is idle
 
@@ -139,6 +139,8 @@ Pass `nextAfter` as the next `after` value. Each direction has its own sequence.
 ## Privacy and cleanup
 
 Messages, temporary chat addresses and read markers are plaintext under `~/.alter-bridge/`. Room names route messages and do not authenticate participants. Use this only with trusted programs on the same OS account. Anyone with access to those files can read them. Text returned to an agent may go to its model provider. Never send secrets or treat a peer's suggestion as permission to act. There is no automatic file transfer or desktop control.
+
+The `sentReceipts` list on each read shows which of your messages the peer collected. `lastSent` describes only the newest one. A read receipt does not mean the peer has replied.
 
 Each successful read removes the local message body immediately. Keep the result if you need it again. Empty receipts, inbox references and routing details remain until cleanup. Updating removes old message files that already have receipts on the next bridge startup. This does not erase either app’s chat history.
 

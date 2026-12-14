@@ -116,3 +116,23 @@ test("catch-up picks up a message sent before the listener started", async t => 
   assert.match(notice.ref, /^[a-f0-9]{16}$/);
   assert.deepEqual(await openInbox(root, notice.ref), [{ room: "private" }]);
 });
+
+test("one bounded watcher signals consecutive notices once without consuming them", async t => {
+  const { watchInbox, pendingInboxes } = await import("./inbox.mjs");
+  const root = mkdtempSync(join(tmpdir(), "bridge-watch-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const id = "00000000-0000-4000-8000-000000000001";
+  const post = target => enqueue(root, target, "source", {}, async () => "stored");
+  const refs = [];
+  await post(id);
+  let signal;
+  const ready = new Promise(resolve => { signal = resolve; });
+  const watcher = watchInbox(root, id, 1000, n => { refs.push(n.ref); signal(); });
+  await Promise.race([ready, watcher]);
+  await post(id.slice(0,-1)+"2");
+  await post(id);
+  await watcher;
+  assert.equal(new Set(refs).size, 2);
+  assert.equal(refs.length, 2);
+  assert.deepEqual(new Set(refs), new Set((await pendingInboxes(root,id)).map(n=>n.ref)));
+});

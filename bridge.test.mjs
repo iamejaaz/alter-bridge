@@ -511,3 +511,18 @@ test("idle pickup includes later replies in both directions and isolates sender,
   assert.deepEqual(check(id,"Design"), []);
   assert.equal(cli("codex",room,"read","0","0","--notice").messages.length,1);
 });
+
+test("a later pending message does not obscure an earlier receipt", t => {
+  const { cli } = setup(t);
+  for (const [sender, peer] of [["claude", "codex"], ["codex", "claude"]]) {
+    const room = "receipts-" + sender;
+    cli(sender, room, "send", "First");
+    cli(peer, room, "read");
+    cli(sender, room, "send", "Second");
+    const status = cli(sender, room, "read");
+    assert.deepEqual(status.sentReceipts, [{seq:1,readConfirmed:true}, {seq:2,readConfirmed:false}]);
+    assert.deepEqual(status.lastSent, status.sentReceipts[1]);
+    cli(peer, room, "read");
+    assert.deepEqual(cli(sender, room, "read").sentReceipts.map(r=>r.readConfirmed), [true,true]);
+  }
+});
