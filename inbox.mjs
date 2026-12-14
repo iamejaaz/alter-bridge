@@ -142,8 +142,9 @@ export async function signalInbox(root, thread) {
     for (const file of readdirSync(root).filter(f => name.test(f))) {
       const batch = JSON.parse(readFileSync(join(root, file), "utf8"));
       if (file !== batch.id + ".inbox.json" || typeof batch.id !== "string" ||
-          batch.closed || consumed(root, batch) || batch.signalled || Date.now() - batch.at > day ||
+          Date.now() - batch.at > day || unavailable(root, batch) ||
           JSON.parse(batch.key)[0] !== thread.toLowerCase()) continue;
+      if (batch.signalled && (!batch.openedAt || batch.signalledAt > batch.openedAt)) continue;
       save(root, { ...batch, signalled: true, signalledAt: Date.now() });
       return batch.id;
     }

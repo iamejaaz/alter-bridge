@@ -163,3 +163,30 @@ test("an interrupted grouped read leaves only the unread message available for p
   assert.deepEqual(await pendingInboxes(root, thread), []);
   assert.deepEqual(await namedUpdates(root, thread, sender, at), []);
 });
+
+test("a busy chat gets one recovery signal when a grouped read stops halfway", async t => {
+  const { signalInbox } = await import("./inbox.mjs");
+  const root = mkdtempSync(join(tmpdir(), "bridge-busy-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const thread = "00000000-0000-4000-8000-000000000001";
+  for (const after of [0, 1]) {
+    const prefix = "example.claude." + (after + 1);
+    writeFileSync(join(root, prefix + ".json"), "{}");
+    await enqueue(root, thread, "sender", { room: "example", after, receipt: prefix + ".read" }, async () => "stored");
+  }
+  const ref = await signalInbox(root, thread);
+  await openInbox(root, ref);
+  writeFileSync(join(root, "example.claude.1.read"), "");
+  assert.equal(await signalInbox(root, thread), undefined);
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  now += 31000;
+  assert.equal(await signalInbox(root, thread.slice(0, -1) + "2"), undefined);
+  assert.equal(await signalInbox(root, thread), ref);
+  now += 31000;
+  assert.equal(await signalInbox(root, thread), undefined);
+  await openInbox(root, ref);
+  writeFileSync(join(root, "example.claude.2.read"), "");
+  now += 31000;
+  assert.equal(await signalInbox(root, thread), undefined);
+});
