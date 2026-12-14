@@ -476,3 +476,38 @@ test("a shared Codex connector keeps each tool call in its own thread", async t 
   assert.equal(JSON.parse(two.result.content[0].text).notices.length, 0);
   for (const result of [conflict, invalid, absent]) assert.equal(result.result.isError, true);
 });
+
+test("idle pickup includes later replies in both directions and isolates sender, time and thread", async t => {
+  const { env, dir, cli } = setup(t);
+  const { enqueue } = await import("./inbox.mjs");
+  const root = join(dir, ".alter-bridge");
+  const id = "00000000-0000-4000-8000-000000000001";
+  const other = id.slice(0,-1) + "2";
+  const room = "11111111-1111-4111-8111-111111111111";
+  const reverse = room.slice(0,-1) + "2";
+  const since = Date.now() - 1000;
+  const check = (thread, sender) => JSON.parse(execFileSync(process.execPath,
+    [entry, "codex", "--updates", sender, String(since)], { env: { ...env, CODEX_THREAD_ID: thread } })).updates;
+  const source = JSON.stringify(["claude","Design"]);
+  const post = async (code, seq, reply, at) => {
+    const file = join(root, code + ".claude." + seq + ".json");
+    writeFileSync(file, JSON.stringify({at, text:"test-only text"}));
+    utimesSync(file, at / 1000, at / 1000);
+    await enqueue(root, id, source, {room:code, after:seq-1, reply}, async () => "stored");
+  };
+  cli("codex", "prepare-test", "read", "0", "0");
+  writeFileSync(join(root, room + ".route.json"), JSON.stringify({ origin:"codex", chat:"Design", replyTo:id, at:since-5000 }));
+  writeFileSync(join(root, reverse + ".route.json"), JSON.stringify({ origin:"claude", chat:id, replyTo:"Design", at:since-5000 }));
+  await post(room, 1, true, since-100);
+  await post(room, 2, true, since+100);
+  await post(reverse, 3, false, since+200);
+  assert.deepEqual(check(other, "Design"), []);
+  assert.deepEqual(check(id, "Other"), []);
+  const list = check(id, "Design");
+  assert.deepEqual(list.map(m=>[m.kind,m.after]), [["reply",1],["request",2]]);
+  assert.deepEqual(check(id,"Design"), list);
+  assert.doesNotMatch(JSON.stringify(list), /test-only/);
+  for (const item of list) assert.equal(cli("codex", item.room, "read", String(item.after), "0", "--notice").messages.length, 1);
+  assert.deepEqual(check(id,"Design"), []);
+  assert.equal(cli("codex",room,"read","0","0","--notice").messages.length,1);
+});

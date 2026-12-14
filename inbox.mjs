@@ -224,6 +224,10 @@ export async function listenInbox(root, thread, timeout, catchUp = false) {
 }
 
 export async function newRequests(root, thread, sender, since) {
+  return namedUpdates(root, thread, sender, since, true);
+}
+
+export async function namedUpdates(root, thread, sender, since, firstOnly = false) {
   if (typeof thread !== "string" || !uuid.test(thread)) throw Error("Current Codex thread unavailable");
   if (!Number.isSafeInteger(since) || since <= 0) throw Error("Invalid start time");
   const key = JSON.stringify([thread.toLowerCase(), JSON.stringify(["claude", sender])]);
@@ -233,17 +237,29 @@ export async function newRequests(root, thread, sender, since) {
       const batch = JSON.parse(readFileSync(join(root, file), "utf8"));
       if (batch.key !== key || batch.closed || file !== batch.id + ".inbox.json") continue;
       for (const item of batch.items) {
-        if (item.reply !== false || item.after !== 0 || !uuid.test(item.room)) continue;
+        if (!uuid.test(item.room) || typeof item.reply !== "boolean" ||
+            !Number.isSafeInteger(item.after) || item.after < 0) continue;
+        if (firstOnly && (item.reply || item.after !== 0)) continue;
         const prefix = join(root, item.room);
-        if (!existsSync(prefix + ".claude.1.json") || existsSync(prefix + ".claude.1.read")) continue;
-        let route;
-        try { route = JSON.parse(readFileSync(prefix + ".route.json", "utf8")); }
-        catch (err) { if (err.code === "ENOENT") continue; throw err; }
-        if (route.origin !== "claude" || route.replyTo !== sender || !Number.isSafeInteger(route.at) ||
-            route.at < since || Date.now() - route.at > day || route.at > Date.now()) continue;
-        found.set(item.room, { room: item.room, at: route.at });
+        const message = prefix + ".claude." + (item.after + 1);
+        if (existsSync(message + ".read")) continue;
+        let route, at;
+        try {
+          route = JSON.parse(readFileSync(prefix + ".route.json", "utf8"));
+          if (route.peerRoom || !Number.isSafeInteger(route.at) || Date.now() - route.at > day ||
+              route.at > Date.now()) continue;
+          if (item.reply) {
+            if (route.origin !== "codex" || route.chat !== sender ||
+                destination(route.replyTo) !== thread.toLowerCase()) continue;
+          } else if (route.origin !== "claude" || route.replyTo !== sender ||
+                     destination(route.chat) !== thread.toLowerCase()) continue;
+          at = firstOnly ? route.at : Math.floor(statSync(message + ".json").mtimeMs);
+          if (!existsSync(message + ".json") || at < since || at > Date.now() || Date.now() - at > day) continue;
+        } catch (err) { if (err.code === "ENOENT") continue; throw err; }
+        found.set(message, firstOnly ? { room: item.room, at } :
+          { room: item.room, at, after: item.after, kind: item.reply ? "reply" : "request" });
       }
     }
-    return [...found.values()];
+    return [...found.values()].sort((a, b) => a.at - b.at || (a.after ?? 0) - (b.after ?? 0));
   });
 }

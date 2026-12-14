@@ -38,6 +38,12 @@ During an active Codex Desktop collaboration, the updated skill can start a temp
 
 The skill checks for unread messages in this chat before it starts waiting. If the connector cannot identify the chat, the skill uses the local command in that chat. With `--listen 300 --catch-up`, a missed signal becomes eligible again after 30 seconds. This never resends the original message. The listener watches local file changes for one thread. It stops after one new notice or five minutes by default. The skill can start another while the approved task continues. It cannot wake a closed or idle Desktop chat. Without a listener or direct connection, new messages stay in the local inbox. The optional [Codex hook](https://developers.openai.com/codex/hooks/) can signal a pending message after a tool finishes. Without an active hook or reader, ask the destination chat to check Alter Bridge. A notice accepted by the server is different from a read receipt. Uncertain sends are never retried automatically.
 
+### Following an existing conversation while Codex is idle
+
+Ask Codex to check for messages from a named Claude chat for a limited time. Keep Desktop open and your computer awake. Scheduled checks use model time. A message can wait until the next check. The optional hook only runs after a tool finishes.
+
+The skill uses `codex --updates "Exact Claude title" START_MS` to find new requests and replies in the current thread. It checks when each message arrived, so a reply to an older conversation still appears. Listing updates leaves them unread.
+
 ### Receiving a request after you finish working
 
 In Codex Desktop, try “For the next five minutes, check for a new request from Claude’s Search design chat after this turn ends. Reply once about the search layout.” The skill uses a temporary scheduled check in this chat when Codex supports it. Keep the app open and the computer awake. Checks can use model time even if no message arrives. They stop after a reply or the deadline. This is scheduled delivery, so it can take a few minutes.
