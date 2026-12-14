@@ -136,3 +136,30 @@ test("one bounded watcher signals consecutive notices once without consuming the
   assert.equal(refs.length, 2);
   assert.deepEqual(new Set(refs), new Set((await pendingInboxes(root,id)).map(n=>n.ref)));
 });
+
+test("an interrupted grouped read leaves only the unread message available for pickup", async t => {
+  const { namedUpdates, pendingInboxes, listenInbox } = await import("./inbox.mjs");
+  const root = mkdtempSync(join(tmpdir(), "bridge-interrupted-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const thread = "00000000-0000-4000-8000-000000000001";
+  const sender = "Example", room = "00000000-0000-4000-8000-000000000002", at = Date.now() - 3600000;
+  writeFileSync(join(root, room + ".route.json"), JSON.stringify({ origin: "codex", chat: sender, replyTo: thread, at }));
+  for (const after of [0, 1]) {
+    const prefix = room + ".claude." + (after + 1);
+    writeFileSync(join(root, prefix + ".json"), "{}");
+    await enqueue(root, thread, JSON.stringify(["claude", sender]),
+      { room, after, reply: true, receipt: prefix + ".read" }, async () => "stored");
+  }
+  const [{ ref }] = await pendingInboxes(root, thread);
+  assert.equal((await openInbox(root, ref)).length, 2);
+  writeFileSync(join(root, room + ".claude.1.read"), "");
+  assert.deepEqual(await pendingInboxes(root, thread), []);
+  const now = Date.now;
+  t.mock.method(Date, "now", () => now() + 31000);
+  assert.deepEqual((await namedUpdates(root, thread, sender, at)).map(x => x.after), [1]);
+  assert.deepEqual((await pendingInboxes(root, thread)).map(x => x.ref), [ref]);
+  assert.deepEqual(await listenInbox(root, thread, 1000, true), { ref });
+  writeFileSync(join(root, room + ".claude.2.read"), "");
+  assert.deepEqual(await pendingInboxes(root, thread), []);
+  assert.deepEqual(await namedUpdates(root, thread, sender, at), []);
+});

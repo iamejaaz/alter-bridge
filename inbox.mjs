@@ -60,6 +60,14 @@ function consumed(root, batch) {
     /^[a-z0-9_-]+[.](codex|claude)[.]\d+[.]read$/.test(item.receipt) && existsSync(join(root, item.receipt)));
 }
 
+function unavailable(root, batch) {
+  if (!batch.closed) return consumed(root, batch);
+  if (Date.now() - (batch.openedAt ?? batch.at) < 30000) return true;
+  return !batch.items.some(({ receipt }) => typeof receipt === "string" &&
+    /^[a-z0-9_-]+[.](codex|claude)[.]\d+[.]read$/.test(receipt) &&
+    !existsSync(join(root, receipt)) && existsSync(join(root, receipt.slice(0, -5) + ".json")));
+}
+
 export async function enqueue(root, chat, source, item, deliver) {
   const key = JSON.stringify([destination(chat), source]);
   let batch;
@@ -118,7 +126,7 @@ export async function openInbox(root, id) {
   return locked(root, () => {
     const batch = JSON.parse(readFileSync(join(root, id + ".inbox.json"), "utf8"));
     if (Date.now() - batch.at > day) throw Error("Notice expired");
-    if (!batch.closed) save(root, { ...batch, closed: true });
+    save(root, { ...batch, closed: true, openedAt: Date.now() });
     return batch.items;
   });
 }
@@ -148,7 +156,7 @@ export async function pendingInboxes(root, thread) {
     const pending = [];
     for (const file of readdirSync(root).filter(f => name.test(f))) {
       const batch = JSON.parse(readFileSync(join(root, file), "utf8"));
-      if (file !== batch.id + ".inbox.json" || batch.closed || consumed(root, batch) ||
+      if (file !== batch.id + ".inbox.json" || unavailable(root, batch) ||
           Date.now() - batch.at > day || JSON.parse(batch.key)[0] !== thread.toLowerCase()) continue;
       pending.push({ ref: batch.id, at: batch.at });
     }
@@ -191,7 +199,7 @@ export async function listenInbox(root, thread, timeout, catchUp = false, seen) 
       try {
         b = JSON.parse(readFileSync(join(root, file), "utf8"));
         if (file !== b.id + ".inbox.json" || JSON.parse(b.key)[0] !== target ||
-            b.closed || Date.now() - b.at > day || consumed(root, b)) continue;
+            Date.now() - b.at > day || unavailable(root, b)) continue;
       } catch { continue; }
       if (catchUp) {
         if (seen?.has(b.id)) continue;
@@ -252,7 +260,7 @@ export async function namedUpdates(root, thread, sender, since, firstOnly = fals
     const found = new Map();
     for (const file of readdirSync(root).filter(f => name.test(f))) {
       const batch = JSON.parse(readFileSync(join(root, file), "utf8"));
-      if (batch.key !== key || batch.closed || file !== batch.id + ".inbox.json") continue;
+      if (batch.key !== key || unavailable(root, batch) || file !== batch.id + ".inbox.json") continue;
       for (const item of batch.items) {
         if (!uuid.test(item.room) || typeof item.reply !== "boolean" ||
             !Number.isSafeInteger(item.after) || item.after < 0) continue;
