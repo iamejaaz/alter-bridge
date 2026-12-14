@@ -76,7 +76,7 @@ export async function notify(role, chat, room, invoke = execute, after = 0, repl
     target = role === "codex" ? "claude" : "codex") {
   const source = role === "codex" ? "Codex" : "Claude";
   if (target === "codex") {
-    const { destination, claimDirect } = await import("./inbox.mjs");
+    const { destination, claimDirect } = await import("./inbox.mjs" + new URL(import.meta.url).search);
     const threadId = destination(chat);
     if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(threadId))
       return "stored only; no unique Codex thread found for this title";
@@ -84,7 +84,7 @@ export async function notify(role, chat, room, invoke = execute, after = 0, repl
       const root = join(homedir(), ".alter-bridge");
       let claimed = false;
       try {
-        const { withDaemon, deliver } = await import("./direct.mjs");
+        const { withDaemon, deliver } = await import("./direct.mjs" + new URL(import.meta.url).search);
         const result = await withDaemon(rpc => deliver(rpc, threadId, room, async () => {
           claimed = await claimDirect(root, room, threadId);
           return claimed;
@@ -97,7 +97,7 @@ export async function notify(role, chat, room, invoke = execute, after = 0, repl
     }
     let trust = "unknown";
     try {
-      const { installedStatus } = await import("./hook-status.mjs");
+      const { installedStatus } = await import("./hook-status.mjs" + new URL(import.meta.url).search);
       trust = await installedStatus(executable("codex"));
     } catch {}
     return pendingStatus(trust);

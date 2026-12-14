@@ -1,4 +1,3 @@
-import { notify } from "./notify.mjs";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync, linkSync, unlinkSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -46,6 +45,12 @@ if (!fixedRoom) tools.push({
     text: { type: "string", minLength: 1, maxLength: 8000 },
   } },
 });
+
+const parts = ["notify.mjs", "inbox.mjs", "direct.mjs", "hook-status.mjs"];
+const load = name => {
+  const version = Math.max(...parts.map(part => statSync(new URL(part, import.meta.url), { throwIfNoEntry: false })?.mtimeMs ?? 0));
+  return import(new URL(name, import.meta.url).href + "?v=" + version);
+};
 
 mkdirSync(root, { recursive: true, mode: 0o700 });
 for (const entry of readdirSync(root, { withFileTypes: true })) {
@@ -159,13 +164,13 @@ async function alertPeer(code, seq, peer) {
     const target = reply && provider === "claude" && route.claudeSession
       ? { sessionId: route.claudeSession } : title(reply ? route.replyTo : route.chat);
     if (provider === "codex") {
-      const { enqueue } = await import("./inbox.mjs");
+      const { enqueue } = await load("inbox.mjs");
       const source = JSON.stringify([role, reply ? route.chat : route.replyTo ?? route.claudeSession ?? code]);
       const status = await enqueue(root, target, source, { room: destinationRoom, after: seq - 1, reply, receipt: code + "." + role + "." + seq + ".read" },
-        ref => notify(role, target, ref, undefined, seq - 1, reply, provider));
+        async ref => (await load("notify.mjs")).notify(role, target, ref, undefined, seq - 1, reply, provider));
       return { status };
     }
-    return { status: await notify(role, target, destinationRoom, undefined, seq - 1, reply, provider) };
+    return { status: await (await load("notify.mjs")).notify(role, target, destinationRoom, undefined, seq - 1, reply, provider) };
   } catch (error) {
     if (error.code === "ENOENT") return { status: "stored only, no named route" };
     return { status: "unconfirmed", error: error.message };
@@ -202,13 +207,13 @@ async function call(name, args, thread = process.env.CODEX_THREAD_ID) {
   if (args.waitForReply !== undefined && typeof args.waitForReply !== "boolean") throw Error("Invalid reply wait");
   if (name === "bridge_pending") {
     if (fixedRoom || role !== "codex") throw Error("Inbox unavailable");
-    const { pendingInboxes } = await import("./inbox.mjs");
+    const { pendingInboxes } = await load("inbox.mjs");
     if (!thread) throw Error('Current Codex thread unavailable. Run node "$HOME/.local/share/alter-bridge/bridge.mjs" codex --pending in the current chat shell. Never guess a thread.');
     return { notices: await pendingInboxes(root, thread) };
   }
   if (name === "bridge_inbox") {
     if (fixedRoom || role !== "codex") throw Error("Inbox unavailable");
-    const { openInbox } = await import("./inbox.mjs");
+    const { openInbox } = await load("inbox.mjs");
     const items = await openInbox(root, args.ref);
     const messages = [];
     for (const item of items) {
@@ -236,7 +241,7 @@ async function call(name, args, thread = process.env.CODEX_THREAD_ID) {
       const normalize = s => s.normalize("NFC").replace(/\s+/g, " ").toLowerCase();
       if (replyTo && normalize(chat) === normalize(replyTo)) throw Error("Choose a different chat as the destination");
       if (role === "codex") {
-        const { destination } = await import("./inbox.mjs");
+        const { destination } = await load("inbox.mjs");
         const target = destination(chat);
         if (target === thread || (replyTo && target === destination(replyTo)))
           throw Error("Choose a different chat as the destination");
@@ -329,20 +334,20 @@ async function completeAsk(result, room) {
 }
 if (roomArg === "--updates") {
   if (role !== "codex" || args.length !== 1) throw Error("Expected codex --updates CLAUDE_TITLE SINCE_MS");
-  const { namedUpdates } = await import("./inbox.mjs");
+  const { namedUpdates } = await load("inbox.mjs");
   console.log(JSON.stringify({ updates: await namedUpdates(root, process.env.CODEX_THREAD_ID, title(action), Number(args[0])) }));
 } else if (roomArg === "--requests") {
   if (role !== "codex" || args.length !== 1) throw Error("Expected codex --requests CLAUDE_TITLE SINCE_MS");
-  const { newRequests } = await import("./inbox.mjs");
+  const { newRequests } = await load("inbox.mjs");
   console.log(JSON.stringify({ requests: await newRequests(root, process.env.CODEX_THREAD_ID, title(action), Number(args[0])) }));
 } else if (roomArg === "--watch") {
   if (role !== "codex" || args.length) throw Error("Expected codex --watch SECONDS");
-  const { watchInbox } = await import("./inbox.mjs");
+  const { watchInbox } = await load("inbox.mjs");
   await watchInbox(root, process.env.CODEX_THREAD_ID, Number(action ?? 300) * 1000,
     notice => console.log(JSON.stringify({ notice })));
 } else if (roomArg === "--listen") {
   if (role !== "codex") throw Error("Listener requires a Codex thread");
-  const { listenInbox } = await import("./inbox.mjs");
+  const { listenInbox } = await load("inbox.mjs");
   if (args.length && (args.length !== 1 || args[0] !== "--catch-up")) throw Error("Expected --listen SECONDS [--catch-up]");
   const notice = await listenInbox(root, process.env.CODEX_THREAD_ID, Number(action ?? 300) * 1000, args[0] === "--catch-up");
   console.log(JSON.stringify({ notice: notice ?? null }));

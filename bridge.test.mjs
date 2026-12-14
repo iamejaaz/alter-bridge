@@ -528,3 +528,30 @@ test("a later pending message does not obscure an earlier receipt", t => {
     assert.deepEqual(cli(sender, room, "read").sentReceipts.map(r=>r.readConfirmed), [true,true]);
   }
 });
+
+test("a running server uses updated delivery code without a restart", { timeout: 20000 }, async t => {
+  const { dir, env } = setup(t);
+  const path = join(dir, "bridge.mjs");
+  copyFileSync(entry, path);
+  copyFileSync(new URL("./inbox.mjs", import.meta.url), join(dir, "inbox.mjs"));
+  const stub = (text, time) => {
+    writeFileSync(join(dir, "notify.mjs"), `export async function notify() { return "${text}"; }`);
+    utimesSync(join(dir, "notify.mjs"), time, time);
+  };
+  stub("first", Date.now() / 1000 + 100);
+  const session = { ...env, CLAUDE_CODE_SESSION_ID: "11111111-1111-4111-8111-111111111111" };
+  const { room } = JSON.parse(execFileSync(process.execPath, [path, "claude", "--contact", "Design", "Review"], { env: session }));
+  const child = spawn(process.execPath, [path, "codex"], { env });
+  t.after(() => child.stdin.end());
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  let id = 0;
+  const send = async text => {
+    child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: ++id, method: "tools/call",
+      params: { name: "bridge_send", arguments: { room, text } } }) + "\n");
+    const { value } = await lines.next();
+    return JSON.parse(JSON.parse(value).result.content[0].text).status;
+  };
+  assert.equal(await send("One"), "first");
+  stub("second", Date.now() / 1000 + 200);
+  assert.equal(await send("Two"), "second");
+});
