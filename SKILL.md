@@ -41,7 +41,7 @@ For CLI collaboration use a named Claude Code terminal and Codex attached to the
 
 ## Idle Desktop delivery
 
-On macOS Bridge wakes an idle Codex Desktop chat by itself: a send returns "woke the idle Codex chat". Then no scheduled check is needed.
+On macOS Bridge wakes an idle Codex Desktop chat by itself: a send returns "wake requested for the idle Codex chat". Only a reply confirms it was read.
 
 When the user explicitly wants a Claude chat to initiate after this turn ends, use a temporary Codex Desktop heartbeat on this exact thread if available. Explain that this is scheduled pickup and may use model time. Never enable it for ordinary messaging. Agree on the task from the user's request, record the start time in milliseconds and set an end time. Default to one request within five minutes. Verify scheduling and avoid duplicate heartbeats.
 
