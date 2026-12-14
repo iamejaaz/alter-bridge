@@ -77,6 +77,7 @@ Normal installation skips hook setup. For optional background notices in active 
 - `node install.mjs --update --enable-hook` enables it later or during unattended setup.
 - `node install.mjs --disable-hook` removes the hook. Run this before uninstalling.
 - `node install.mjs --no-hook` skips setup without changing existing hooks.
+- `node install.mjs --claude-login` gives the bridge its own Claude login in `~/.alter-bridge/claude`. Waking a Claude chat starts a short Claude Code run, and this login pays for it. Use it when your terminal Claude CLI is signed in to a different account than the chats you want to wake, such as Claude Desktop. Your other logins are not changed. Without it, the bridge uses the terminal login.
 
 The installer copies the bridge to `~/.local/share/alter-bridge/` and adds a skill under both `~/.codex/skills/` and `~/.claude/skills/`. It prints the registration commands with absolute paths for this computer.
 

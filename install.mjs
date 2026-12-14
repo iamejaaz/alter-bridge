@@ -19,9 +19,18 @@ function managed(h) {
   return binary === quote(process.execPath) || /^['"][^'"\r\n]+[\\/]node(?:[.]exe)?['"]$/.test(binary);
 }
 const flags = new Set(process.argv.slice(2));
+if (flags.has("--claude-login")) {
+  if (flags.size > 1) throw Error("Usage: node install.mjs --claude-login");
+  const { claudeHome, executable } = await import("./notify.mjs");
+  const { spawnSync } = await import("node:child_process");
+  const dir = claudeHome(true);
+  console.log("Sign in with the Claude account whose chats the bridge should wake. Your other Claude logins are not changed.");
+  const result = spawnSync(executable("claude"), ["auth", "login"], { stdio: "inherit", env: { ...process.env, CLAUDE_CONFIG_DIR: dir } });
+  process.exit(result.status ?? 1);
+}
 const choices = ["--enable-hook", "--disable-hook", "--status", "--no-hook"];
 if ([...flags].some(f => f !== "--update" && !choices.includes(f)) || choices.filter(f => flags.has(f)).length > 1)
-  throw Error("Usage: node install.mjs [--update] [--enable-hook | --disable-hook | --status | --no-hook]");
+  throw Error("Usage: node install.mjs [--update] [--enable-hook | --disable-hook | --status | --no-hook | --claude-login]");
 
 function configure(enable, data, groups) {
   const next = [];

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, symlinkSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { homedir } from "node:os";
 import { promisify } from "node:util";
@@ -22,7 +22,7 @@ export function selectClaude(sessions, title) {
   return matches[0].name;
 }
 
-function executable(name) {
+export function executable(name) {
   const paths = [
     join(dirname(process.execPath), name),
     "/opt/homebrew/bin/" + name, "/usr/local/bin/" + name,
@@ -35,9 +35,21 @@ function executable(name) {
   return paths.find(p => existsSync(p)) ?? name;
 }
 
+export function claudeHome(create = false) {
+  const dir = join(homedir(), ".alter-bridge", "claude");
+  if (!create && !existsSync(dir)) return;
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const sessions = join(dir, "sessions");
+  if (!existsSync(sessions)) symlinkSync(join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "sessions"),
+    sessions, process.platform === "win32" ? "junction" : "dir");
+  return dir;
+}
+
 async function execute(name, args) {
   try {
-    const task = run(executable(name), args, { cwd: homedir(), timeout: 45000, maxBuffer: 4194304, windowsHide: true });
+    const dir = name === "claude" ? claudeHome() : undefined;
+    const env = dir ? { ...process.env, CLAUDE_CONFIG_DIR: dir } : process.env;
+    const task = run(executable(name), args, { cwd: homedir(), env, timeout: 45000, maxBuffer: 4194304, windowsHide: true });
     task.child.stdin.end();
     return await task;
   } catch (error) {
