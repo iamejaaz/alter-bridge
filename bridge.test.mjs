@@ -92,7 +92,7 @@ test("concurrent sends, paging, restarts, CLI and expiry", { timeout: 8000 }, as
   assert.deepEqual(cli("codex", room, "read").messages, []);
 });
 
-import { notify, selectClaude } from "./notify.mjs";
+import { notify, selectClaude, codexIdle } from "./notify.mjs";
 
 test("Claude requires one exact active title before invoking the sender", async () => {
   const sessions = [{ name: "Search Plan" }, { name: "Search Plan 2" }, {}];
@@ -554,4 +554,19 @@ test("a running server uses updated delivery code without a restart", { timeout:
   assert.equal(await send("One"), "first");
   stub("second", Date.now() / 1000 + 200);
   assert.equal(await send("Two"), "second");
+});
+
+test("a Codex chat counts as idle only after its last turn finished", t => {
+  const dir = mkdtempSync(join(tmpdir(), "bridge-idle-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const id = "01a27397-b357-7780-8400-c526aaed395b";
+  const file = join(dir, "rollout-x-" + id + ".jsonl");
+  const event = type => JSON.stringify({ type: "event_msg", payload: { type } }) + "\n";
+  assert.equal(codexIdle(id, dir), false);
+  writeFileSync(file, event("task_started"));
+  assert.equal(codexIdle(id, dir), false);
+  writeFileSync(file, event("task_started") + event("task_complete"));
+  assert.equal(codexIdle(id, dir), true);
+  writeFileSync(file, event("task_complete") + event("task_started"));
+  assert.equal(codexIdle(id, dir), false);
 });

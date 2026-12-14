@@ -40,6 +40,8 @@ The skill checks for unread messages in this chat before it starts waiting. If t
 
 ### Following an existing conversation while Codex is idle
 
+On macOS, when the Codex Desktop chat has finished its last turn, Bridge adds a short inbox notice to that chat and wakes it in the background with Codex's own wake link. The chat starts by itself, and the Codex window does not come to the front. If the chat is still working, the message waits for the checks below.
+
 Ask Codex to check for messages from a named Claude chat for a limited time. Keep Desktop open and your computer awake. Scheduled checks use model time. A message can wait until the next check. The optional hook only runs after a tool finishes.
 
 The skill uses `codex --updates "Exact Claude title" START_MS` to find new requests and replies in the current thread. It checks when each message arrived, so a reply to an older conversation still appears. Listing updates leaves them unread.
