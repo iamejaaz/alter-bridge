@@ -190,3 +190,34 @@ test("a busy chat gets one recovery signal when a grouped read stops halfway", a
   now += 31000;
   assert.equal(await signalInbox(root, thread), undefined);
 });
+
+test("an active listener claims a live notice before the sender tries a second delivery", async t => {
+  const { watchInbox } = await import("./inbox.mjs");
+  const root = mkdtempSync(join(tmpdir(), "bridge-live-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const thread = "00000000-0000-4000-8000-000000000001";
+  const refs = [];
+  const running = watchInbox(root, thread, 1200, n => refs.push(n.ref));
+  await new Promise(resolve => setTimeout(resolve, 60));
+  let attempts = 0;
+  const result = await enqueue(root, thread, "sender", {room: "one"}, () => { attempts++; return "pending"; });
+  await running;
+  assert.equal(attempts, 0);
+  assert.match(result, /listener/);
+  assert.equal(refs.length, 1);
+  await enqueue(root, thread, "sender", {room: "two"}, () => { attempts++; return "pending"; });
+  assert.equal(attempts, 1);
+});
+
+test("an unavailable filesystem watcher still picks up new messages while the turn runs", async t => {
+  const { listenInbox } = await import("./inbox.mjs");
+  const root = mkdtempSync(join(tmpdir(), "bridge-no-watch-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const thread = "00000000-0000-4000-8000-000000000001";
+  const listener = listenInbox(root, thread, 2500, true, new Set(), () => {
+    throw Object.assign(new Error("file watcher unavailable"), { code: "EMFILE" });
+  });
+  await new Promise(resolve => setTimeout(resolve, 100));
+  await enqueue(root, thread, "sender", {room: "example"}, () => "stored");
+  assert.match((await listener).ref, /^[a-f0-9]{16}$/);
+});

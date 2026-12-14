@@ -48,6 +48,26 @@ export function destination(chat, home = process.env.CODEX_HOME || join(homedir(
   return chat;
 }
 
+function listening(root, target) {
+  if (!uuid.test(target)) return false;
+  try {
+    const end = Number(readFileSync(join(root, ".watch-" + target), "utf8"));
+    return end > Date.now() && end <= Date.now() + 900000;
+  } catch { return false; }
+}
+
+async function listenerStatus(root, target, batch) {
+  if (!listening(root, target)) return;
+  const deadline = Date.now() + 1500;
+  do {
+    const live = JSON.parse(readFileSync(join(root, batch.id + ".inbox.json"), "utf8"));
+    if (consumed(root, live)) return "already read";
+    if (live.closed) return "inbox opened during active turn";
+    if (live.signalled) return live.listener ? "active listener signalled; waiting for a read receipt" : "notice already signalled";
+    await sleep(50);
+  } while (Date.now() < deadline);
+}
+
 function activeThreads(root) {
   try {
     const entries = JSON.parse(readFileSync(join(root, ".hook-active"), "utf8"));
@@ -90,8 +110,10 @@ export async function enqueue(root, chat, source, item, deliver) {
     });
     if (!batch) await sleep(100);
   }
+  const target = JSON.parse(key)[0];
   if (batch.queued) {
-    const target = JSON.parse(key)[0];
+    const picked = await listenerStatus(root, target, batch);
+    if (picked) return picked;
     const idle = !batch.signalled && process.platform === "darwin" && uuid.test(target) &&
       (await import("./notify.mjs" + new URL(import.meta.url).search)).codexIdle(target);
     const status = idle ? await deliver(batch.id) : "";
@@ -99,7 +121,8 @@ export async function enqueue(root, chat, source, item, deliver) {
   }
   let queued = false;
   try {
-    const target = JSON.parse(key)[0];
+    const picked = await listenerStatus(root, target, batch);
+    if (picked) return picked;
     if (uuid.test(target) && activeThreads(root)[target]) {
       const start = Date.now();
       for (;;) {
@@ -177,19 +200,28 @@ export async function claimDirect(root, id, threadId, release = false) {
 }
 
 export async function watchInbox(root, thread, timeout, emit) {
+  if (typeof thread !== "string" || !uuid.test(thread)) throw Error("Current Codex thread unavailable");
+  if (!Number.isInteger(timeout) || timeout < 1 || timeout > 900000) throw Error("Invalid listener timeout");
   const until = Date.now() + timeout;
+  const marker = join(root, ".watch-" + thread.toLowerCase());
   const seen = new Set();
-  let remaining = timeout;
-  do {
-    const notice = await listenInbox(root, thread, remaining, true, seen);
-    if (!notice) return;
-    seen.add(notice.ref);
-    emit(notice);
-    remaining = until - Date.now();
-  } while (remaining > 0);
+  await locked(root, () => writeFileSync(marker, String(until), { mode: 0o600 }));
+  try {
+    let remaining;
+    while ((remaining = until - Date.now()) > 0) {
+      const notice = await listenInbox(root, thread, remaining, true, seen);
+      if (!notice) return;
+      seen.add(notice.ref);
+      emit(notice);
+    }
+  } finally {
+    await locked(root, () => {
+      if (existsSync(marker) && readFileSync(marker, "utf8") === String(until)) unlinkSync(marker);
+    });
+  }
 }
 
-export async function listenInbox(root, thread, timeout, catchUp = false, seen) {
+export async function listenInbox(root, thread, timeout, catchUp = false, seen, watchFiles = watch) {
   if (typeof thread !== "string" || !uuid.test(thread)) throw Error("Current Codex thread unavailable");
   if (!Number.isInteger(timeout) || timeout < 1 || timeout > 900000) throw Error("Invalid listener timeout");
   const target = thread.toLowerCase();
@@ -205,7 +237,7 @@ export async function listenInbox(root, thread, timeout, catchUp = false, seen) 
       if (catchUp) {
         if (seen?.has(b.id)) continue;
         if (b.signalled && Date.now() - (b.signalledAt ?? b.at) < 30000) continue;
-        save(root, { ...b, signalled: true, signalledAt: Date.now() });
+        save(root, { ...b, listener: true, signalled: true, signalledAt: Date.now() });
         return { ref: b.id };
       }
       if (b.signalled) continue;
@@ -226,22 +258,34 @@ export async function listenInbox(root, thread, timeout, catchUp = false, seen) 
         if (found) finish(null, found);
       }, finish);
     }
-    const watcher = watch(root, (_, file) => {
-      if (!file || name.test(file)) check();
-    });
+    let watcher;
+    function fallback(error) {
+      if (done) return;
+      if (!catchUp || !["EMFILE", "ENFILE", "ENOSPC", "ENOSYS", "EPERM", "EACCES"].includes(error.code))
+        return finish(error);
+      watcher?.close();
+      clearInterval(recovery);
+      recovery = setInterval(check, 500);
+    }
     function finish(error, value) {
       if (done) return;
       done = true;
-      watcher.close();
+      watcher?.close();
       clearTimeout(timer);
       clearInterval(recovery);
       if (error) reject(error);
       else resolve(value);
     }
-    watcher.on("error", finish);
     timer = setTimeout(() => finish(null), timeout);
+    if (catchUp) recovery = setInterval(check, 15000);
+    try {
+      watcher = watchFiles(root, (_, file) => {
+        if (!file || name.test(file)) check();
+      });
+      watcher.on("error", fallback);
+    } catch (error) { fallback(error); }
+    if (done) return;
     if (catchUp) {
-      recovery = setInterval(check, 15000);
       check();
       return;
     }
