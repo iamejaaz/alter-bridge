@@ -1,8 +1,10 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { resolve } from "node:path";
+import { homedir } from "node:os";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
-// Ask Codex for its decision. Never read or modify its trust store.
 export function hookStatus(config, command, executable = "codex") {
   return new Promise(resolveStatus => {
     const child = spawn(executable, ["app-server"], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
@@ -44,10 +46,6 @@ export function hookStatus(config, command, executable = "codex") {
     });
   });
 }
-
-import { homedir } from "node:os";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 
 export async function installedStatus(executable) {
   const config = resolve(process.env.CODEX_HOME || resolve(homedir(), ".codex"), "hooks.json");

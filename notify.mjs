@@ -59,8 +59,6 @@ export async function notify(role, chat, room, invoke = execute, after = 0, repl
     target = role === "codex" ? "claude" : "codex") {
   const source = role === "codex" ? "Codex" : "Claude";
   if (target === "codex") {
-    // The Codex desktop queue creates a user-visible Steer item while busy.
-    // The inbox has already been written. Only a reader can confirm delivery.
     const { destination, claimDirect } = await import("./inbox.mjs");
     const threadId = destination(chat);
     if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(threadId))
@@ -80,12 +78,11 @@ export async function notify(role, chat, room, invoke = execute, after = 0, repl
         if (claimed) return "direct notice unconfirmed; do not resend";
       }
     }
-    // Check only uncollected notices. Missing CLI access must not lose a send.
     let trust = "unknown";
     try {
       const { installedStatus } = await import("./hook-status.mjs");
       trust = await installedStatus(executable("codex"));
-    } catch { /* Older installations can still store and read messages. */ }
+    } catch {}
     return pendingStatus(trust);
   }
   const notice = [

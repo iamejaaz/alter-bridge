@@ -85,7 +85,6 @@ export async function enqueue(root, chat, source, item, deliver) {
   if (batch.queued) return "grouped with pending notice";
   let queued = false;
   try {
-    // Allow an active hook to confirm pickup. Never duplicate an accepted notice.
     const target = JSON.parse(key)[0];
     if (uuid.test(target) && activeThreads(root)[target]) {
       const start = Date.now();
@@ -137,8 +136,6 @@ export async function signalInbox(root, thread) {
   });
 }
 
-// Discover pending work only for the calling thread. Do not expose peer text,
-// consume messages or mark the tool hook as active during a manual check.
 export async function pendingInboxes(root, thread) {
   if (typeof thread !== "string" || !uuid.test(thread)) throw Error("Current Codex thread unavailable");
   return locked(root, () => {

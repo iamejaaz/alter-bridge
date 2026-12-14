@@ -255,15 +255,12 @@ async function call(name, args, thread = process.env.CODEX_THREAD_ID) {
   if (name === "bridge_send") {
     const text = args.text;
     validateText(text);
-    // Snapshot the cursor before publishing. Do not claim older unread updates.
     const wait = args.waitForReply && (!fixedRoom || action === "ask");
     const after = wait ? nextSequence(incomingCode, sender) - 1 : 0;
     const seq = await publish(code, role, text);
     const receipt = { stored: true, from: role, to: sender, seq };
     const alert = alertPeer(code, seq, peer);
     if (!wait) return { ...receipt, ...await alert };
-    // Start reading while the notifier is still running. A fast reply can
-    // arrive before the helper exits, especially on follow-up questions.
     const [notification, response] = await Promise.all([
       alert, call("bridge_read", { room: code, after, waitSeconds: 25 })
     ]);
