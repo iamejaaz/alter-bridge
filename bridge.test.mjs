@@ -4,15 +4,18 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createInterface } from "node:readline";
-import { existsSync, copyFileSync, readFileSync, writeFileSync, mkdtempSync, rmSync, utimesSync } from "node:fs";
+import { readdirSync, existsSync, copyFileSync, readFileSync, writeFileSync, mkdtempSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const entry = fileURLToPath(new URL("./bridge.mjs", import.meta.url));
+const reviewId = "00000000-1234-4000-a111-000000000011";
+const designId = "00000000-1234-4000-a111-000000000012";
 function setup(t) {
   const dir = mkdtempSync(join(tmpdir(), "bridge-test-"));
-  const env = { ...process.env, CODEX_THREAD_ID: "", CLAUDE_CODE_SESSION_ID: "", HOME: dir, USERPROFILE: dir };
+  writeFileSync(join(dir, "session_index.jsonl"), [[reviewId,"Review"], [designId,"Design"]].map(([id,thread_name]) => JSON.stringify({id,thread_name})).join("\n"));
+  const env = { ...process.env, CODEX_HOME: dir, CODEX_THREAD_ID: "", CLAUDE_CODE_SESSION_ID: "", HOME: dir, USERPROFILE: dir };
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   function client(role, ...args) {
     const child = spawn(process.execPath, [entry, role, ...args], { env });
@@ -98,6 +101,9 @@ test("Claude requires one exact active title before invoking the sender", async 
   const sessions = [{ name: "Search Plan" }, { name: "Search Plan 2" }, {}];
   assert.equal(selectClaude(sessions, " search  PLAN "), "Search Plan");
   assert.throws(() => selectClaude(sessions, "Search"), /No live/);
+  const long = [{name:"Review the monthly report"}];
+  assert.equal(selectClaude([{name:"Monthly reporting plan"}], "Monthly reporting"), "Monthly reporting plan");
+  assert.throws(() => selectClaude([...long, {name:"Review the monthly budget"}], "Review the monthly"), /More than one/);
   let calls = 0;
   await assert.rejects(notify("codex", "Search Plan", "test", async () => {
     calls++;
@@ -137,7 +143,7 @@ test("named contacts create separate reply paths without passing question text t
   const path = join(dir, "bridge.mjs");
   copyFileSync(entry, path);
   writeFileSync(join(dir, "notify.mjs"), `
-    export async function notify(...args) {
+    export const resolveClaude = name => ({name}); export async function notify(...args) {
       if (args.length !== 7 || args[6] !== "claude" || args[0] !== "codex" || args[1] !== "Filter plan") throw Error("unexpected arguments");
       return "notified";
     }`);
@@ -162,7 +168,7 @@ for (const origin of ["codex", "claude"]) {
     copyFileSync(new URL("./inbox.mjs", import.meta.url), join(dir, "inbox.mjs"));
     writeFileSync(join(dir, "notify.mjs"), `
       import { openInbox } from "./inbox.mjs";
-      export async function notify(role, title, room, invoke, after, reply) {
+      export const resolveClaude = name => ({name}); export async function notify(role, title, room, invoke, after, reply) {
         if (role === "claude") {
           const [item] = await openInbox(process.env.HOME + "/.alter-bridge", room);
           ({ room, after, reply } = item);
@@ -172,7 +178,7 @@ for (const origin of ["codex", "claude"]) {
       }`);
     const run = (...args) => JSON.parse(execFileSync(process.execPath, [path, ...args], { env }));
     const { room, status } = run(origin, "--contact", "Review", "--reply-to", "Design", "First");
-    assert.deepEqual(status, [origin, "Review", room, 0, false]);
+    assert.deepEqual(status, [origin, origin === "claude" ? reviewId : "Review", room, 0, false]);
     assert.equal(run(origin, room, "read").lastSent.readConfirmed, false);
     run(peer, room, "read");
     const pending = run(origin, room, "read");
@@ -181,7 +187,7 @@ for (const origin of ["codex", "claude"]) {
     const route = join(dir, ".alter-bridge", room + ".route.json");
     writeFileSync(route, JSON.stringify({ ...JSON.parse(readFileSync(route, "utf8")), at: Date.now() - 120000 }));
     assert.deepEqual(run(peer, room, "send", "Reply").status, [peer, "Design", room, 0, true]);
-    assert.deepEqual(run(origin, room, "send", "More").status, [origin, "Review", room, 1, false]);
+    assert.deepEqual(run(origin, room, "send", "More").status, [origin, origin === "claude" ? reviewId : "Review", room, 1, false]);
     assert.equal(run(peer, room, "read", "1").messages[0].text, "More");
     assert.deepEqual(run(peer, room, "send", "Done").status, [peer, "Design", room, 1, true]);
     const failed = run(origin, room, "send", "Last");
@@ -197,7 +203,7 @@ test("a waiting reader suppresses the reply alert without swallowing later repli
   const { dir, client, cli, env } = setup(t);
   const path = join(dir, "bridge.mjs");
   copyFileSync(entry, path);
-  writeFileSync(join(dir, "notify.mjs"), 'export async function notify() { throw Error("Unexpected alert"); }');
+  writeFileSync(join(dir, "notify.mjs"), 'export const resolveClaude = name => ({name}); export async function notify() { throw Error("Unexpected alert"); }');
   const room = "delivery";
   const reader = client("claude");
   const waiting = reader.read({ room, waitSeconds: 5 });
@@ -278,7 +284,7 @@ test("Codex checks the first reply between polls without a stale queued notice",
   const path = join(dir, "bridge.mjs");
   copyFileSync(entry, path);
   copyFileSync(new URL("./inbox.mjs", import.meta.url), join(dir, "inbox.mjs"));
-  writeFileSync(join(dir, "notify.mjs"), 'export async function notify() { return "queued"; }');
+  writeFileSync(join(dir, "notify.mjs"), 'export const resolveClaude = name => ({name}); export async function notify() { return "queued"; }');
   const ask = execFileSync(process.execPath, [path, "codex", "--contact", "Review", "--reply-to", "Design", "First"], { env });
   const { room } = JSON.parse(ask);
   const route = join(dir, ".alter-bridge", room + ".route.json");
@@ -314,14 +320,14 @@ for (const provider of ["codex", "claude"]) {
     copyFileSync(entry, path);
     copyFileSync(new URL("./inbox.mjs", import.meta.url), join(dir, "inbox.mjs"));
     writeFileSync(join(dir, "notify.mjs"), `
-      export async function notify(sender, title, ref, invoke, after, reply, target) {
+      export const resolveClaude = name => ({name}); export async function notify(sender, title, ref, invoke, after, reply, target) {
         return { sender, title, ref, after, reply, target };
       }`);
     const run = (...args) => JSON.parse(execFileSync(process.execPath, [path, ...args], { env, stdio: "pipe" }));
     const receive = ({ status }, title, text, kind) => {
       assert.equal(status.sender, provider);
       assert.equal(status.target, provider);
-      assert.equal(status.title, title);
+      assert.equal(status.title, provider === "codex" && kind === "request" ? reviewId : title);
       const { ref, after, reply } = status;
       if (provider === "codex") {
         const { messages } = run(provider, "--inbox", ref);
@@ -380,7 +386,7 @@ test("Claude late alerts resolve the original session and reject ambiguous or mi
   const path = join(dir, "bridge.mjs");
   copyFileSync(entry, path);
   copyFileSync(new URL("./inbox.mjs", import.meta.url), join(dir, "inbox.mjs"));
-  writeFileSync(join(dir, "notify.mjs"), "export async function notify(role, target) { return target; }");
+  writeFileSync(join(dir, "notify.mjs"), "export const resolveClaude = name => ({name}); export async function notify(role, target) { return target; }");
   const run = (...args) => JSON.parse(execFileSync(process.execPath, [path, ...args],
     { env: { ...env, CLAUDE_CODE_SESSION_ID: sessionId } }));
   const request = run("claude", "--contact", "Design", "Review");
@@ -412,7 +418,7 @@ test("direct follow-up collects a delayed reply during notification and skips ol
   const { dir, env, cli } = setup(t);
   const path = join(dir, "bridge.mjs");
   copyFileSync(entry, path);
-  writeFileSync(join(dir, "notify.mjs"), 'export async function notify() { await new Promise(r=>setTimeout(r, 500)); return "notified"; }');
+  writeFileSync(join(dir, "notify.mjs"), 'export const resolveClaude = name => ({name}); export async function notify() { await new Promise(r=>setTimeout(r, 500)); return "notified"; }');
   const room = "direct-chat";
   cli("claude", room, "send", "older");
   writeFileSync(join(dir, ".alter-bridge", room + ".route.json"), JSON.stringify({ origin:"codex", chat:"Review", at:Date.now() }));
@@ -535,7 +541,7 @@ test("a running server uses updated delivery code without a restart", { timeout:
   copyFileSync(entry, path);
   copyFileSync(new URL("./inbox.mjs", import.meta.url), join(dir, "inbox.mjs"));
   const stub = (text, time) => {
-    writeFileSync(join(dir, "notify.mjs"), `export async function notify() { return "${text}"; }`);
+    writeFileSync(join(dir, "notify.mjs"), `export const resolveClaude = name => ({name}); export async function notify() { return "${text}"; }`);
     utimesSync(join(dir, "notify.mjs"), time, time);
   };
   stub("first", Date.now() / 1000 + 100);
@@ -569,4 +575,42 @@ test("a Codex chat counts as idle only after its last turn finished", t => {
   assert.equal(codexIdle(id, dir), true);
   writeFileSync(file, event("task_complete") + event("task_started"));
   assert.equal(codexIdle(id, dir), false);
+});
+
+test("a unique long Codex prefix resolves, but ambiguous or missing contacts leave nothing behind", async t => {
+  const { dir, client } = setup(t);
+  const { resolveCodex } = await import("./inbox.mjs");
+  const index = join(dir, "session_index.jsonl");
+  const prefix = "Review the monthly report";
+  const row = (id, suffix) => JSON.stringify({ id, thread_name: prefix + suffix });
+  writeFileSync(index, row(reviewId, " format"));
+  assert.equal(resolveCodex("Review   THE monthly rep…", dir), reviewId);
+  assert.throws(() => resolveCodex("Review", dir));
+  writeFileSync(index, row(reviewId, " format") + "\n" + row(designId, " charts"));
+  assert.equal(resolveCodex(prefix + " format", dir), reviewId);
+  const sender = client("claude");
+  for (const chat of [prefix, "Nonexistent chat title"]) {
+    await assert.rejects(sender.call("bridge_contact", { chat, text: "Question", waitForReply: false }), /Nothing was sent/);
+  }
+  assert.deepEqual(readdirSync(join(dir, ".alter-bridge")), []);
+});
+
+test("empty Codex placeholders and archived copies do not hide the real chat", async t => {
+  const sqlite = await import("node:sqlite").catch(() => null);
+  if (!sqlite) return t.skip("SQLite not available");
+  const { dir } = setup(t);
+  const { resolveCodex } = await import("./inbox.mjs");
+  const db = new sqlite.DatabaseSync(join(dir, "state_5.sqlite"));
+  t.after(() => db.close());
+  db.exec("CREATE TABLE threads (id TEXT, archived INTEGER, first_user_message TEXT, title TEXT)");
+  const insert = db.prepare("INSERT INTO threads VALUES (?, ?, ?, ?)");
+  insert.run(reviewId, 0, "First", "First");
+  insert.run(designId, 0, "", "");
+  const title = "Review the monthly report";
+  writeFileSync(join(dir, "session_index.jsonl"), [reviewId, designId].map(id => JSON.stringify({ id, thread_name: title })).join("\n"));
+  assert.equal(resolveCodex(title, dir), reviewId);
+  db.exec("UPDATE threads SET title='Second', first_user_message='Second' WHERE title=''");
+  assert.throws(() => resolveCodex(title, dir), /Several/);
+  db.exec("UPDATE threads SET archived=1 WHERE title='Second'");
+  assert.equal(resolveCodex("Review the monthly", dir), reviewId);
 });

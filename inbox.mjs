@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { randomBytes } from "node:crypto";
 import { watch, existsSync, statSync, readdirSync, readFileSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
@@ -33,19 +34,49 @@ function save(root, batch) {
 
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 
-export function destination(chat, home = process.env.CODEX_HOME || join(homedir(), ".codex")) {
-  if (uuid.test(chat)) return chat.toLowerCase();
+const label = s => s.trim().normalize("NFC").replace(/\s+/g, " ").toLowerCase();
+
+function eligible(home, rows) {
+  if (!rows.length) return rows;
+  let db;
   try {
-    const latest = new Map();
+    const files = readdirSync(home).filter(f => /^state_\d+\.sqlite$/.test(f));
+    if (files.length !== 1) return rows;
+    const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite");
+    db = new DatabaseSync(join(home, files[0]), { readOnly: true });
+    const query = db.prepare("SELECT archived, length(first_user_message) AS started, length(title) AS titled FROM threads WHERE id = ?");
+    return rows.filter(([id]) => {
+      const info = query.get(id);
+      return !info || (!info.archived && (info.started !== 0 || info.titled !== 0));
+    });
+  } catch { return rows; }
+  finally { db?.close(); }
+}
+
+export function resolveCodex(chat, home = process.env.CODEX_HOME || join(homedir(), ".codex")) {
+  if (uuid.test(chat)) return chat.toLowerCase();
+  const latest = new Map();
+  try {
     for (const line of readFileSync(join(home, "session_index.jsonl"), "utf8").split("\n")) {
       if (!line.trim()) continue;
       const { id, thread_name } = JSON.parse(line);
-      if (uuid.test(id)) latest.set(id.toLowerCase(), thread_name);
+      if (uuid.test(id)) latest.set(id.toLowerCase(), typeof thread_name === "string" ? label(thread_name) : "");
     }
-    const matches = [...latest].filter(([, title]) => title === chat);
-    if (matches.length === 1) return matches[0][0];
-  } catch { /* Let Codex handle the literal title if the optional index is unavailable. */ }
-  return chat;
+  } catch { throw Error("Cannot read the Codex title index. Nothing was sent."); }
+  const title = label(chat);
+  const prefix = title.replace(/(?:…|\.{3})$/, "").trim();
+  const exact = [...latest].filter(([, name]) => name === title);
+  const candidates = exact.length ? exact : [...latest].filter(([, name]) =>
+    prefix.length >= 12 && prefix.split(" ").length >= 2 && name.startsWith(prefix));
+  const matches = eligible(home, candidates);
+  if (matches.length > 1) throw Error("Several Codex chats match. Use a longer title or rename one. Nothing was sent.");
+  if (!matches.length) throw Error("No Codex chat matches. Check the title. Nothing was sent.");
+  return matches[0][0];
+}
+
+export function destination(chat, home) {
+  try { return resolveCodex(chat, home); }
+  catch { return chat; }
 }
 
 function listening(root, target) {

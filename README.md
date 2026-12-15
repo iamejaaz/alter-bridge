@@ -8,6 +8,8 @@ Let two chats exchange text directly on the same computer. They can propose a ch
 
 You can connect Codex to Claude, Codex to Codex, or Claude to Claude. These examples use fictional titles. Replace them with the exact title of the chat you want to reach.
 
+For Codex and Claude, a unique beginning of the title works too. Use at least two words and 12 characters. A trailing ellipsis is optional. Exact matches take priority. If more than one chat matches, use a longer title or rename one. New contacts that fail this check leave no message. On Node versions with built-in SQLite, Bridge checks local Codex metadata to exclude archived chats and empty placeholders. Follow-ups use the same thread even if it is renamed.
+
 In Codex, say
 
 > Talk to Claude’s “Search design” chat and ask what to show when a search returns no results.
