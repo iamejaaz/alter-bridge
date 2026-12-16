@@ -7,6 +7,8 @@ Use direct text on this computer. Never scrape windows, read screenshots, simula
 
 ## Delivery status
 
+If a named chat route is missing or expired and Bridge reports `stored: false`, reconnect once using `bridge_contact` (CLI `--contact`) with the verified destination and original message. Never guess a chat or resend a stored or unconfirmed message. Manual rooms and Alter’s bound chats work without a named route.
+
 Use sentReceipts on bridge_read to check each sequence separately. lastSent only describes the latest message. A read receipt means the connector collected it. Only a reply proves the peer answered. Never infer an older message was unread from a later one. If an older client omits sentReceipts, report older status as unknown.
 
 ## Direct replies

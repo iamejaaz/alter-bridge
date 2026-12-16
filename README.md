@@ -153,6 +153,8 @@ When a wake-up into a Claude chat fails because the Claude CLI account is out of
 
 Reads exclude messages older than 24 hours. The next bridge startup removes expired files. To update, review changes after pulling and run `node install.mjs --update`. To uninstall, remove the server from the clients you configured, then remove the installed files above and any stored messages you no longer need.
 
+If a named chat route is missing or expired and Bridge reports `stored: false`, reconnect once using `bridge_contact` (CLI `--contact`) with the verified destination and original message. Never guess a chat or resend a stored or unconfirmed message. Manual rooms and Alter’s bound chats work without a named route.
+
 ## License
 
 MIT

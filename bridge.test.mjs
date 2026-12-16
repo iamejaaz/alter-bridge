@@ -195,9 +195,30 @@ for (const origin of ["codex", "claude"]) {
     assert.equal(failed.status, "unconfirmed");
     assert.equal(run(peer, room, "read", "2").messages.length, 1);
     utimesSync(join(dir, ".alter-bridge", room + ".route.json"), 1, 1);
-    assert.match(run(origin, room, "send", "After expiry").status, /stored only/);
+    const expired = run(origin, room, "send", "After expiry");
+    assert.equal(expired.stored, false);
+    assert.match(expired.next, /bridge_contact/);
+    assert.deepEqual(run(peer, room, "read", String(failed.seq)).messages, []);
   });
 }
+
+test("expired named routes reject sends before storage and leave paired rooms alone", async t => {
+  const { dir, client } = setup(t);
+  const room = designId;
+  const sender = client("claude");
+  await sender.read({ room });
+  const root = join(dir, ".alter-bridge");
+  writeFileSync(join(root, room + ".route.json"), JSON.stringify({
+    origin: "claude", chat: reviewId, at: Date.now() - 86400001
+  }));
+  const expired = await sender.send({ room, text: "Never deliver", waitForReply: true });
+  assert.equal(expired.stored, false);
+  assert.equal(expired.notified, false);
+  assert.equal(existsSync(join(root, room + ".claude.1.json")), false);
+  const paired = await client("claude", room).send({ text: "Paired" });
+  assert.equal(paired.status, "bound room");
+  assert.equal(paired.seq, 1);
+});
 
 test("a waiting reader suppresses the reply alert without swallowing later replies", async t => {
   const { dir, client, cli, env } = setup(t);
