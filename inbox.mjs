@@ -207,16 +207,18 @@ export async function signalInbox(root, thread) {
 
 export async function pendingInboxes(root, thread) {
   if (typeof thread !== "string" || !uuid.test(thread)) throw Error("Current Codex thread unavailable");
-  return locked(root, () => {
-    const pending = [];
-    for (const file of readdirSync(root).filter(f => name.test(f))) {
+  const pending = [];
+  for (const file of readdirSync(root).filter(f => name.test(f))) {
+    try {
       const batch = JSON.parse(readFileSync(join(root, file), "utf8"));
       if (file !== batch.id + ".inbox.json" || unavailable(root, batch) ||
           Date.now() - batch.at > day || JSON.parse(batch.key)[0] !== thread.toLowerCase()) continue;
       pending.push({ ref: batch.id, at: batch.at });
+    } catch (error) {
+      if (error.code && error.code !== "ENOENT") throw error;
     }
-    return pending.sort((a, b) => a.at - b.at);
-  });
+  }
+  return pending.sort((a, b) => a.at - b.at);
 }
 
 export async function claimDirect(root, id, threadId, release = false) {
@@ -236,7 +238,20 @@ export async function watchInbox(root, thread, timeout, emit) {
   const until = Date.now() + timeout;
   const marker = join(root, ".watch-" + thread.toLowerCase());
   const seen = new Set();
-  await locked(root, () => writeFileSync(marker, String(until), { mode: 0o600 }));
+  try {
+    await locked(root, () => writeFileSync(marker, String(until), { mode: 0o600 }));
+  } catch (error) {
+    if (!["EPERM", "EACCES", "EROFS"].includes(error.code)) throw error;
+    while (Date.now() < until) {
+      for (const { ref } of await pendingInboxes(root, thread)) {
+        if (seen.has(ref)) continue;
+        seen.add(ref);
+        emit({ ref });
+      }
+      await sleep(Math.min(1000, Math.max(0, until - Date.now())));
+    }
+    return;
+  }
   try {
     let remaining;
     while ((remaining = until - Date.now()) > 0) {

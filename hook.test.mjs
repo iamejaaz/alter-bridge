@@ -221,3 +221,29 @@ test("an unavailable filesystem watcher still picks up new messages while the tu
   await enqueue(root, thread, "sender", {room: "example"}, () => "stored");
   assert.match((await listener).ref, /^[a-f0-9]{16}$/);
 });
+
+test("read-only listener finds pending and new messages for this chat without claiming them", async t => {
+  const { watchInbox, pendingInboxes } = await import("./inbox.mjs");
+  const { chmodSync, readFileSync } = await import("node:fs");
+  const root = mkdtempSync(join(tmpdir(), "bridge-read-only-"));
+  t.after(() => { chmodSync(root, 0o700); rmSync(root, { recursive: true, force: true }); });
+  const thread = "00000000-0000-4000-8000-000000000001";
+  const put = (id, target) => writeFileSync(join(root, id + ".inbox.json"),
+    JSON.stringify({ id, key: JSON.stringify([target, "sender"]), at: Date.now(), items: [{ room: "one" }] }));
+  const first = "1111111111111111", second = "2222222222222222";
+  put(first, thread);
+  put("3333333333333333", thread.slice(0,-1) + "2");
+  chmodSync(root, 0o500);
+  const refs = [];
+  await watchInbox(root, thread, 1500, n => {
+    refs.push(n.ref);
+    if (n.ref === first) {
+      chmodSync(root, 0o700);
+      put(second, thread);
+      chmodSync(root, 0o500);
+    }
+  });
+  assert.deepEqual(refs, [first, second]);
+  assert.deepEqual((await pendingInboxes(root, thread)).map(n => n.ref).sort(), refs);
+  assert.equal(JSON.parse(readFileSync(join(root, first + ".inbox.json"))).signalled, undefined);
+});

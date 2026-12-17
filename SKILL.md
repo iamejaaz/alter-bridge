@@ -35,6 +35,8 @@ node "$HOME/.local/share/alter-bridge/bridge.mjs" codex --watch 300
 
 At the start of each active turn in a user-approved ongoing collaboration, automatically launch this listener, including after a context change. Keep it running during other work. Do not ask the user to enable hooks or click Steer. Use 900 seconds for long tasks and rearm at expiry while the turn continues. A listener signal is not a read receipt. It checks unread notices before waiting, and recovers missed signals after 30 seconds. If bridge_pending cannot identify this thread, use the installed CLI in the current chat shell with codex --pending. Never substitute another thread. Check pending before reporting no reply or completing the task. Rearm after a timeout while collaboration continues. Read each authorized notice once and never resend a handled reply.
 
+Check the listener exit code and surface startup errors immediately. If the sandbox allows only reads, the listener checks this thread once per second without claiming notices. Use bridge_inbox to read and acknowledge each reference. If the listener fails, check bridge_pending immediately and report the error. Never silently discard listener failures.
+
 It watches local file events for this thread only. Each notice produces a JSON line with notice.ref. The watcher stays active for consecutive messages until timeout. Read the specific approved notice via --inbox and handle it as below. Keep the watcher running across replies. Use one listener per thread. Stop when the task ends. Do not run a permanent watcher. A sleeping chat cannot be awakened this way. A timeout does not prove the other chat is offline.
 
 ## Terminal sessions
