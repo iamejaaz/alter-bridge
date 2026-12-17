@@ -70,7 +70,7 @@ export async function withDaemon(action) {
   });
   try {
     await once(ws, "open");
-    await rpc("initialize", { clientInfo: { name: "alter_bridge", title: "Alter Bridge", version: "1.8.8" },
+    await rpc("initialize", { clientInfo: { name: "alter_bridge", title: "Alter Bridge", version: "1.8.9" },
       capabilities: { experimentalApi: true } });
     ws.send('{"jsonrpc":"2.0","method":"initialized"}');
     return await action(rpc);

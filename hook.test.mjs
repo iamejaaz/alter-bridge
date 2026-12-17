@@ -247,3 +247,26 @@ test("read-only listener finds pending and new messages for this chat without cl
   assert.deepEqual((await pendingInboxes(root, thread)).map(n => n.ref).sort(), refs);
   assert.equal(JSON.parse(readFileSync(join(root, first + ".inbox.json"))).signalled, undefined);
 });
+
+test("pending and watch start in a read-only inbox with expired files", async t => {
+  const { chmodSync, existsSync, utimesSync } = await import("node:fs");
+  const home = mkdtempSync(join(tmpdir(), "bridge-expired-"));
+  const root = join(home, ".alter-bridge");
+  mkdirSync(root);
+  t.after(() => { chmodSync(root, 0o700); rmSync(home, {recursive: true, force: true}); });
+  const stale = join(root, "example.route.json");
+  writeFileSync(stale, "{}");
+  utimesSync(stale, 1, 1);
+  const thread = "00000000-0000-4000-8000-000000000001";
+  const id = "aaaaaaaaaaaaaaaa";
+  writeFileSync(join(root, id + ".inbox.json"), JSON.stringify({
+    id, at: Date.now(), key: JSON.stringify([thread, "sender"]), items: [{room:"one"}]
+  }));
+  chmodSync(root, 0o500);
+  const run = (...args) => JSON.parse(execFileSync(process.execPath,
+    [fileURLToPath(new URL("./bridge.mjs", import.meta.url)), "codex", ...args],
+    { env: {...process.env, HOME: home, USERPROFILE: home, CODEX_THREAD_ID: thread}, encoding:"utf8" }));
+  assert.equal(run("--pending").notices[0].ref, id);
+  assert.equal(run("--watch", "1").notice.ref, id);
+  assert.ok(existsSync(stale));
+});
