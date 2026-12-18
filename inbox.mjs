@@ -1,8 +1,8 @@
 import { createRequire } from "node:module";
 import { randomBytes } from "node:crypto";
-import { watch, existsSync, statSync, readdirSync, readFileSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
+import { closeSync, openSync, readSync, watch, existsSync, statSync, readdirSync, readFileSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const name = /^[a-f0-9]{16}\.inbox\.json$/;
@@ -36,6 +36,25 @@ const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 
 const label = s => s.trim().normalize("NFC").replace(/\s+/g, " ").toLowerCase();
 
+function startedSession(home, id, path) {
+  if (!path || !path.endsWith("-" + id + ".jsonl") ||
+      !resolve(path).startsWith(resolve(home, "sessions") + sep)) return false;
+  let fd;
+  try {
+    fd = openSync(path, "r");
+    const buf = Buffer.alloc(262144);
+    const data = buf.toString("utf8", 0, readSync(fd, buf, 0, buf.length, 0));
+    for (const line of data.split("\n")) {
+      if (!line.trim()) continue;
+      const event = JSON.parse(line);
+      if (event.type === "session_meta" && event.payload?.id !== id) return false;
+      if (event.type === "event_msg" && event.payload?.type === "task_started") return true;
+    }
+  } catch { return false; }
+  finally { if (fd !== undefined) closeSync(fd); }
+  return false;
+}
+
 function eligible(home, rows) {
   if (!rows.length) return rows;
   let db;
@@ -44,10 +63,11 @@ function eligible(home, rows) {
     if (files.length !== 1) return rows;
     const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite");
     db = new DatabaseSync(join(home, files[0]), { readOnly: true });
-    const query = db.prepare("SELECT archived, length(first_user_message) AS started, length(title) AS titled FROM threads WHERE id = ?");
+    const path = db.prepare("PRAGMA table_info(threads)").all().some(c => c.name === "rollout_path") ? "rollout_path" : "NULL";
+    const query = db.prepare("SELECT " + path + " AS session_path, archived, length(first_user_message) AS started, length(title) AS titled FROM threads WHERE id = ?");
     return rows.filter(([id]) => {
       const info = query.get(id);
-      return !info || (!info.archived && (info.started !== 0 || info.titled !== 0));
+      return !info || (!info.archived && (info.started !== 0 || info.titled !== 0 || startedSession(home, id, info.session_path)));
     });
   } catch { return rows; }
   finally { db?.close(); }

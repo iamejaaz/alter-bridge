@@ -702,3 +702,27 @@ test("macOS wake uses only an idle exact target and keeps uncertain notices clai
   assert.deepEqual(calls[1], ["open", "-g", "codex://threads/wake/" + reviewId]);
   assert.notEqual(calls[0].at(-1), calls[2].at(-1));
 });
+
+test("an indexed Codex chat with a started turn remains reachable before title metadata catches up", async t => {
+  const sqlite = await import("node:sqlite").catch(() => null);
+  if (!sqlite) return t.skip("SQLite not available");
+  const { dir } = setup(t);
+  const { resolveCodex } = await import("./inbox.mjs");
+  const db = new sqlite.DatabaseSync(join(dir, "state_5.sqlite"));
+  t.after(() => db.close());
+  db.exec("CREATE TABLE threads (id TEXT, archived INTEGER, first_user_message TEXT, title TEXT, rollout_path TEXT)");
+  const title = "New desktop verification chat";
+  const sessions = join(dir, "sessions");
+  const { mkdirSync } = await import("node:fs");
+  mkdirSync(sessions, { recursive: true });
+  const path = join(sessions, "rollout-" + reviewId + ".jsonl");
+  db.prepare("INSERT INTO threads VALUES (?, 0, '', '', ?)").run(reviewId, path);
+  writeFileSync(join(dir, "session_index.jsonl"), JSON.stringify({ id: reviewId, thread_name: title }));
+  writeFileSync(path, JSON.stringify({type:"session_meta",payload:{id:reviewId}}) + "\n");
+  assert.throws(() => resolveCodex(title, dir), /No Codex/);
+  writeFileSync(path, JSON.stringify({type:"event_msg",payload:{type:"task_started"}}) + "\n", {flag:"a"});
+  assert.equal(resolveCodex(title, dir), reviewId);
+  assert.equal(resolveCodex("New desktop verification…", dir), reviewId);
+  db.exec("UPDATE threads SET archived=1");
+  assert.throws(() => resolveCodex(title, dir), /No Codex/);
+});
