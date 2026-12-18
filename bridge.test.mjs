@@ -678,6 +678,7 @@ test("macOS wake uses only an idle exact target and keeps uncertain notices clai
         if (fail === name) throw Error("timeout");
       }));
     writeFileSync(file, event("task_started"));
+    process.env.ALTER_BRIDGE_BUSY_WAIT_MS = "300";
     const queued = await send("busy");
     const grouped = await send("busy");
     writeFileSync(file, event("task_complete", "x".repeat(300000)));

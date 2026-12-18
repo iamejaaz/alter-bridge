@@ -257,6 +257,20 @@ export async function pendingInboxes(root, thread) {
   return pending.sort((a, b) => a.at - b.at);
 }
 
+export async function readWhileBusy(root, id, ms = 25000) {
+  if (!/^[a-f0-9]{16}$/.test(id)) return false;
+  const until = Date.now() + ms;
+  for (;;) {
+    try {
+      if (consumed(root, JSON.parse(readFileSync(join(root, id + ".inbox.json"), "utf8")))) return true;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+    if (Date.now() >= until) return false;
+    await sleep(250);
+  }
+}
+
 export async function markBusyQueued(root, id) {
   if (!/^[a-f0-9]{16}$/.test(id)) return;
   return locked(root, () => {
