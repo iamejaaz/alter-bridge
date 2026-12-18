@@ -79,7 +79,7 @@ npm test
 node install.mjs
 ```
 
-Normal installation skips hook setup. For optional background notices in active Codex chats, run `node install.mjs --update --enable-hook`. Review the command once in Codex using `/hooks`. Interactive setup checks for approval automatically. A changed command can require a new review.
+Installation turns on the Codex hook, so messages reach a busy Codex chat after its next step instead of waiting for the task to end. Codex runs it only after you trust it once. On macOS, setup opens Codex in Terminal on the trust screen: choose Review hooks, trust Alter Bridge, then press Ctrl+C twice. Elsewhere, run `codex` or type `/hooks` in a Codex chat. Setup checks for approval automatically. A changed command can require a new review.
 
 - `node install.mjs --status` shows whether Codex trusts the hook and when it last ran.
 - `node install.mjs --update --enable-hook` enables it later or during unattended setup.

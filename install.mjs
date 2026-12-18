@@ -51,10 +51,25 @@ function configure(enable, data, groups) {
   rmSync(active, { force: true });
 }
 
+async function openReview() {
+  try {
+    const { executable } = await import("./notify.mjs");
+    const { execFileSync } = await import("node:child_process");
+    const line = quote(executable("codex")).replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+    execFileSync("osascript", ["-e", 'tell application "Terminal" to activate', "-e", 'tell application "Terminal" to do script "' + line + '"'], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function review(command, interactive) {
   let status = await hookStatus(config, command);
   if (status === "review") {
-    console.log("Waiting for one-time approval in Codex. Open Settings → Hooks or /hooks and review the Alter Bridge command.");
+    console.log("One step left: trust the Alter Bridge hook in Codex, so messages reach a busy Codex chat during its task.");
+    if (interactive && process.platform === "darwin" && await openReview())
+      console.log("Codex opened in Terminal. Choose Review hooks, trust Alter Bridge, then press Ctrl+C twice.");
+    else console.log("Run codex in a terminal, or type /hooks in a Codex chat, and trust this command:");
     console.log(command);
     if (interactive) {
       console.log("Checking automatically for one minute. You can keep using queued messages without approval.");
@@ -97,16 +112,11 @@ async function setupHook() {
     console.log("Codex hook disabled. Reopen Codex to reload.");
     return;
   }
-  if (flags.has("--enable-hook")) {
-    // Preserve the approved definition, including its position and Node path.
-    const prior = enabled?.command.slice(0, -quote(join(script, "hook.mjs")).length - 1);
-    const keep = prior && (enabled.command === command || existsSync(prior.slice(1, -1)));
-    if (!keep) configure(true, data, groups);
-    await review(keep ? enabled.command : command, process.stdin.isTTY && process.stdout.isTTY);
-  } else {
-    console.log("Direct replies work without a hook. Reopen your clients after registration.");
-    if (!enabled) console.log("Optional background notices for Codex: node install.mjs --enable-hook");
-  }
+  // Preserve the approved definition, including its position and Node path.
+  const prior = enabled?.command.slice(0, -quote(join(script, "hook.mjs")).length - 1);
+  const keep = prior && (enabled.command === command || existsSync(prior.slice(1, -1)));
+  if (!keep) configure(true, data, groups);
+  await review(keep ? enabled.command : command, process.stdin.isTTY && process.stdout.isTTY);
 }
 
 if (!flags.has("--disable-hook") && !flags.has("--status")) {

@@ -24,15 +24,16 @@ function fixture(t) {
   return { run, home, config };
 }
 
-test("unattended install never opts in and status never installs files", t => {
+test("install turns the hook on, --no-hook skips it, and status never installs files", t => {
   const { run, home, config } = fixture(t);
   const hook = join(home, ".local", "share", "alter-bridge", "hook.mjs");
   assert.match(run("--status"), /disabled/);
   assert.equal(existsSync(hook), false);
-  assert.match(run(), /--enable-hook/);
+  run("--no-hook");
   assert.ok(existsSync(hook));
-  run("--update", "--no-hook");
   assert.equal(existsSync(config), false);
+  run("--update");
+  assert.match(readFileSync(config, "utf8"), /hook\.mjs/);
 });
 
 test("hook opt-in and removal preserve user hooks and report activity", t => {
@@ -92,7 +93,7 @@ input.on("line", line => {
 
 test("installed skill can check for approval without a repository or an interactive installer", t => {
   const { run, home } = fixture(t);
-  run();
+  run("--no-hook");
   const probe = join(home, ".local", "share", "alter-bridge", "hook-status.mjs");
   const result = spawnSync(process.execPath, [probe], { env: {
     ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: join(home, "custom codex"),
