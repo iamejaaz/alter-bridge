@@ -141,11 +141,25 @@ function unavailable(root, batch) {
 
 export async function enqueue(root, chat, source, item, deliver) {
   const key = JSON.stringify([destination(chat), source]);
+  const thread = JSON.parse(key)[0];
+  let busy = false;
+  if (uuid.test(thread)) {
+    try {
+      const { codexRollout, codexIdle } = await import("./notify.mjs" + new URL(import.meta.url).search);
+      busy = !!codexRollout(thread) && !codexIdle(thread);
+    } catch {}
+  }
   let batch;
   while (!batch) {
     batch = await locked(root, () => {
       for (const file of readdirSync(root).filter(f => name.test(f))) {
         const b = JSON.parse(readFileSync(join(root, file), "utf8"));
+        if (busy && b.key === key && b.busyQueued && !b.closed && !consumed(root, b) && b.items.length < 8 &&
+            Date.now() - b.at < 3600000) {
+          b.items.push(item);
+          save(root, b);
+          return { ...b, grouped: true };
+        }
         if (b.key !== key || b.signalled || b.closed || consumed(root, b) || b.items.length >= 8 || Date.now() - b.at > 3600000) continue;
         if (!b.queued) {
           if (b.pending && Date.now() - b.at < 46000) return null;
@@ -162,6 +176,7 @@ export async function enqueue(root, chat, source, item, deliver) {
     if (!batch) await sleep(100);
   }
   const target = JSON.parse(key)[0];
+  if (batch.grouped) return "grouped with the notice already queued for the busy Codex chat";
   if (batch.queued) {
     const picked = await listenerStatus(root, target, batch);
     if (picked) return picked;
@@ -240,6 +255,14 @@ export async function pendingInboxes(root, thread) {
     }
   }
   return pending.sort((a, b) => a.at - b.at);
+}
+
+export async function markBusyQueued(root, id) {
+  if (!/^[a-f0-9]{16}$/.test(id)) return;
+  return locked(root, () => {
+    const b = JSON.parse(readFileSync(join(root, id + ".inbox.json"), "utf8"));
+    save(root, { ...b, busyQueued: true });
+  });
 }
 
 export async function claimDirect(root, id, threadId, release = false) {

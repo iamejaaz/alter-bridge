@@ -137,7 +137,7 @@ export async function notify(role, chat, room, invoke = execute, after = 0, repl
     target = role === "codex" ? "claude" : "codex") {
   const source = role === "codex" ? "Codex" : "Claude";
   if (target === "codex") {
-    const { destination, claimDirect } = await import("./inbox.mjs" + new URL(import.meta.url).search);
+    const { destination, claimDirect, markBusyQueued } = await import("./inbox.mjs" + new URL(import.meta.url).search);
     const threadId = destination(chat);
     let busyTrust;
     if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(threadId))
@@ -173,7 +173,10 @@ export async function notify(role, chat, room, invoke = execute, after = 0, repl
         } catch {
           return idle ? "idle notice unconfirmed; do not resend" : "busy notice unconfirmed; do not resend";
         }
-        if (!idle) return "queued for the busy Codex chat; Codex sends it when the current turn ends";
+        if (!idle) {
+          await markBusyQueued(root, room);
+          return "queued for the busy Codex chat; Codex sends it when the current turn ends";
+        }
         try {
           await invoke("open", ["-g", "codex://threads/wake/" + threadId]);
           return "wake requested for the idle Codex chat; wait for a reply";

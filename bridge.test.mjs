@@ -679,6 +679,7 @@ test("macOS wake uses only an idle exact target and keeps uncertain notices clai
       }));
     writeFileSync(file, event("task_started"));
     const queued = await send("busy");
+    const grouped = await send("busy");
     writeFileSync(file, event("task_complete", "x".repeat(300000)));
     const result = await send("busy");
     writeFileSync(file, event("task_complete"));
@@ -690,11 +691,12 @@ test("macOS wake uses only an idle exact target and keeps uncertain notices clai
     const claimed = readdirSync(root).filter(f => f.endsWith(".inbox.json"))
       .map(f => JSON.parse(readFileSync(root + "/" + f)))
       .find(b => JSON.parse(b.key)[1] === "uncertain").signalled;
-    console.log(JSON.stringify({ calls, result, failure, claimed, queued }));
+    console.log(JSON.stringify({ calls, result, failure, claimed, queued, grouped }));
   `;
-  const { calls, result, failure, claimed, queued } = JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", script],
+  const { calls, result, failure, claimed, queued, grouped } = JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", script],
     { cwd: dir, env: { ...env, LOADED: "" } }));
   assert.match(queued, /queued for the busy Codex chat/);
+  assert.match(grouped, /grouped with the notice already queued/);
   assert.match(result, /wake requested/);
   assert.match(failure, /unconfirmed/);
   assert.equal(claimed, true);
