@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 const id = "11111111-1111-4111-8111-111111111111";
 const ref = "ffeeddccbbaa9988";
-function server(type, { turnStatus = "inProgress", flags = [], error } = {}) {
+function server(type, { reference = ref, turnStatus = "inProgress", flags = [], error } = {}) {
   const methods = [];
   async function rpc(method, p) {
     methods.push(method);
@@ -23,7 +23,7 @@ function server(type, { turnStatus = "inProgress", flags = [], error } = {}) {
     }
     if (error) throw error;
     assert.equal(p.input.length, 1);
-    assert.ok(p.input[0].text.includes(ref));
+    assert.ok(p.input[0].text.includes(reference));
     if (method === "turn/start") return { turn: { id: "new" } };
     assert.equal(method, "turn/steer");
     assert.equal(p.expectedTurnId, "active-id");
@@ -79,4 +79,21 @@ test("a terminal on a later page wakes once and repeated cursors stop safely", a
     assert.equal(Boolean(result), found);
     assert.equal(s.methods.filter(m => m === "turn/start").length, Number(found));
   }
+});
+
+test("a new grouped request checks again for a newly available shared server", async t => {
+  const root = mkdtempSync(join(tmpdir(), "bridge-regroup-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let first;
+  await enqueue(root, id, "sender", { room: "one" }, key => {
+    first = key;
+    return "pending in Codex inbox; hook pickup is off";
+  });
+  const s = server("idle", { reference: first });
+  const result = await enqueue(root, id, "sender", { room: "two" }, key => {
+    assert.equal(key, first);
+    return deliver(s.rpc, id, key, () => claimDirect(root, key, id));
+  });
+  assert.match(result, /accepted by new Codex turn/);
+  assert.equal(s.methods.filter(m => m === "turn/start").length, 1);
 });

@@ -635,3 +635,70 @@ test("empty Codex placeholders and archived copies do not hide the real chat", a
   db.exec("UPDATE threads SET archived=1 WHERE title='Second'");
   assert.equal(resolveCodex("Review the monthly", dir), reviewId);
 });
+
+test("idle detection survives large final events but rejects incomplete or mismatched turns", t => {
+  const { dir } = setup(t);
+  const file = join(dir, "rollout-x-" + reviewId + ".jsonl");
+  const event = (type, turn_id, text) => JSON.stringify({ type: "event_msg", payload: { type, turn_id, text } }) + "\n";
+  const started = event("task_started", "current");
+  const finished = event("task_complete", "current", "x".repeat(300000));
+  writeFileSync(file, started + finished);
+  assert.equal(codexIdle(reviewId, dir), true);
+  writeFileSync(file, started + event("task_complete", "older"));
+  assert.equal(codexIdle(reviewId, dir), false);
+  writeFileSync(file, event("task_complete", "current") + '{"type":"event_msg"');
+  assert.equal(codexIdle(reviewId, dir), false);
+});
+
+test("macOS wake uses only an idle exact target and keeps uncertain notices claimed",
+  { skip: process.platform !== "darwin" }, async t => {
+  const { dir, env } = setup(t);
+  for (const file of ["notify.mjs", "inbox.mjs"])
+    copyFileSync(new URL("./" + file, import.meta.url), join(dir, file));
+  writeFileSync(join(dir, "direct.mjs"), `
+    export const withDaemon = fn => fn();
+    export async function deliver(rpc, id, ref, claim, loaded) {
+      if (process.env.LOADED) loaded?.();
+      return null;
+    }
+  `);
+  const script = `
+    import { mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
+    import { notify } from "./notify.mjs";
+    import { enqueue } from "./inbox.mjs";
+    const root = ".alter-bridge", id = "${reviewId}";
+    mkdirSync(root);
+    mkdirSync("sessions");
+    const calls = [];
+    const event = (type, text) => JSON.stringify({ type:"event_msg", payload:{ type, text } }) + "\\n";
+    const file = "sessions/rollout-x-" + id + ".jsonl";
+    const send = (source, fail) => enqueue(root, id, source, {}, ref =>
+      notify("claude", id, ref, async (name, args) => {
+        calls.push([name, ...args]);
+        if (fail === name) throw Error("timeout");
+      }));
+    writeFileSync(file, event("task_started"));
+    await send("busy");
+    writeFileSync(file, event("task_complete", "x".repeat(300000)));
+    const result = await send("busy");
+    writeFileSync(file, event("task_complete"));
+    process.env.LOADED = "1";
+    await send("blocked");
+    delete process.env.LOADED;
+    const failure = await send("uncertain", "codex");
+
+    const claimed = readdirSync(root).filter(f => f.endsWith(".inbox.json"))
+      .map(f => JSON.parse(readFileSync(root + "/" + f)))
+      .find(b => JSON.parse(b.key)[1] === "uncertain").signalled;
+    console.log(JSON.stringify({ calls, result, failure, claimed }));
+  `;
+  const { calls, result, failure, claimed } = JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", script],
+    { cwd: dir, env: { ...env, LOADED: "" } }));
+  assert.match(result, /wake requested/);
+  assert.match(failure, /unconfirmed/);
+  assert.equal(claimed, true);
+  assert.deepEqual(calls.map(c => c[0]), ["codex", "open", "codex"]);
+  assert.deepEqual(calls[0].slice(1,4), ["queue", "--thread", reviewId]);
+  assert.deepEqual(calls[1], ["open", "-g", "codex://threads/wake/" + reviewId]);
+  assert.notEqual(calls[0].at(-1), calls[2].at(-1));
+});

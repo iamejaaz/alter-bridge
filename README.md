@@ -44,6 +44,8 @@ The skill checks for unread messages in this chat before it starts waiting. If t
 
 ### Following an existing conversation while Codex is idle
 
+A new message can prompt another check if an earlier notice is still waiting for a connection. Bridge checks the exact thread again. If delivery is uncertain, wait for a receipt before sending anything else. A partial or unreadable session log cannot establish that a chat is idle.
+
 On macOS, when the Codex Desktop chat has finished its last turn, Bridge adds a short inbox notice to that chat and wakes it in the background with Codex's own wake link. The chat starts by itself, and the Codex window does not come to the front. If the chat is still working, the message waits for the checks below.
 
 Ask Codex to check for messages from a named Claude chat for a limited time. Keep Desktop open and your computer awake. Scheduled checks use model time. A message can wait until the next check. The optional hook only runs after a tool finishes.

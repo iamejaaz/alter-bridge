@@ -145,12 +145,12 @@ export async function enqueue(root, chat, source, item, deliver) {
   if (batch.queued) {
     const picked = await listenerStatus(root, target, batch);
     if (picked) return picked;
-    const idle = !batch.signalled && process.platform === "darwin" && uuid.test(target) &&
-      (await import("./notify.mjs" + new URL(import.meta.url).search)).codexIdle(target);
-    const status = idle ? await deliver(batch.id) : "";
+    // Only a fresh message may trigger another lookup, and only when the
+    // previous check explicitly left this batch without a notification.
+    const status = batch.awaitingPickup && uuid.test(target) ? await deliver(batch.id) : "";
     return status && !/^(pending|stored)/.test(status) ? status : "grouped with pending notice";
   }
-  let queued = false;
+  let queued = false, awaitingPickup = false;
   try {
     const picked = await listenerStatus(root, target, batch);
     if (picked) return picked;
@@ -165,12 +165,13 @@ export async function enqueue(root, chat, source, item, deliver) {
     }
     if (consumed(root, batch)) return "already read";
     const status = await deliver(batch.id);
+    awaitingPickup = typeof status === "string" && status.startsWith("pending in Codex inbox;");
     queued = true;
     return status;
   } finally {
     await locked(root, () => {
       const b = JSON.parse(readFileSync(join(root, batch.id + ".inbox.json"), "utf8"));
-      save(root, { ...b, pending: false, queued });
+      save(root, { ...b, pending: false, queued, awaitingPickup });
     });
   }
 }
